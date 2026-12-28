@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Baseline</title>
+<meta name="claude:search" content="Baseline: a smart trainer app for structured cycling workouts in ERG mode. Shows live power, target, heart rate, cadence, zone and time left, explains what the data means, and gives a report after each ride. Includes a simulated trainer. Worn sci-fi cockpit terminal look: murky teal glass, glowing amber bars, red heart rate.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a3c40">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23062022'/%3E%3Cpath d='M6 44h12V22h12v22h6V22h12v22h10' fill='none' stroke='%23ffc04d' stroke-width='5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#cdf7f0;--dim:#8cc6c0;--line:#2a6f70;--fill:#0c3638;--acc:#5fe6df;--cap:#d9fffa;--on:#032022;--amb:#ffbf4a;--red:#ff5a48;--fr:#5fe6df;--e1:#0f666c;--e2:#0a3a3f;--core:#031011}
+body[data-mode=work]{--ink:#ffeec9;--dim:#dcb372;--line:#7a5c24;--fill:#33260c;--acc:#ffbf4a;--cap:#fff3cf;--on:#241500;--fr:#ffb53a;--e1:#6b4a10;--e2:#1d3a33;--core:#0c0a04}
+body[data-mode=base]{--acc:#8df0a8;--fr:#6fe0a0;--e1:#17664a;--e2:#0a3f3a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{background:#062022}
+body{margin:0;color:var(--ink);font:400 15px/1.5 "Share Tech Mono",ui-monospace,Menlo,Consolas,monospace}
+/* worn glass: lit edges, dark core, dust, scanlines */
+#glass{position:fixed;inset:0;z-index:-1;background:radial-gradient(ellipse 62% 60% at 50% 54%,var(--core) 45%,transparent 125%),linear-gradient(165deg,var(--e1),var(--e2) 45%,var(--e1))}
+#glass::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#0003 0 1px,transparent 1px 3px),var(--tex,none);opacity:.8}
+#glass::after{content:"";position:absolute;inset:6px;border-radius:20px;border:2px solid var(--fr);opacity:.55;box-shadow:inset 0 0 26px var(--fr),0 0 10px var(--fr)}
+button,input{font:inherit;color:inherit}
+button{background:#0003;border:1px solid var(--line);border-radius:4px;min-height:48px;padding:8px 14px;cursor:pointer;touch-action:manipulation;text-align:left}
+button:active{background:var(--fill)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--cap);outline-offset:2px}
+button.go{background:var(--acc);color:var(--on);border-color:var(--acc);box-shadow:0 0 14px -3px var(--acc)}
+button:disabled{opacity:.5;cursor:default;box-shadow:none}
+h1,h2,h3,p{margin:0;font-weight:400}
+h1{font-size:clamp(32px,7vw,48px);line-height:1.05}
+h2{font-size:20px}
+h3{font-size:16px;color:var(--cap)}
+h1,.glow{text-shadow:-1.5px 0 #2a7bff99,1.5px 0 #46ff9a66,0 0 16px color-mix(in srgb,var(--acc) 55%,transparent)}
+.lb{font-size:13px;line-height:1.3;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+canvas{display:block;width:100%}
+.dim{color:var(--dim)}
+.wrap{max-width:1000px;margin:auto;padding:26px 24px 44px;display:grid;gap:22px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sp{justify-content:space-between}
+dialog{border:1px solid var(--acc);border-radius:10px;background:var(--core);color:var(--ink);padding:20px;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;box-shadow:0 0 30px -6px var(--acc)}
+dialog::backdrop{background:#000b}
+dialog>*+*{margin-top:12px}
+@media(max-width:480px){.wrap{padding:22px 18px 36px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="glass"></div>
+
+<style>
+#list button{display:grid;grid-template-columns:44px minmax(0,1fr) 110px;gap:12px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;min-height:62px;padding:8px}
+#list button[aria-pressed=true]{background:linear-gradient(#ffbf4a40,transparent);border-top:2px solid var(--amb)}
+#list b{font-size:26px;font-weight:400}
+#list canvas{height:36px}
+#pick canvas{height:min(32vh,230px)}
+#hist button{display:flex;justify-content:space-between;gap:12px;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:8px}
+.st::before{content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border:1px solid currentColor}
+.st.on::before{background:var(--amb);border-color:var(--amb);box-shadow:0 0 8px var(--amb)}
+.note{border:1px solid var(--amb);border-radius:4px;padding:12px}
+</style>
+<main id="home" class="wrap">
+  <div class="row sp"><h1>Baseline</h1><button id="bSet">Settings</button></div>
+  <div id="resume" class="note" hidden><p>You have an unfinished ride: <span id="resId"></span>.</p><div class="row" style="margin-top:10px"><button class="go" id="bRes">Resume ride</button><button id="bDrop">Discard</button></div></div>
+  <section style="display:grid;gap:8px">
+    <div class="row"><button id="bTr" class="st">Connect trainer</button><button id="bHr" class="st">Connect HR strap</button><button id="bSim" class="st">Simulator</button></div>
+    <p id="msg" class="dim" role="status"></p>
+  </section>
+  <section id="pick" style="display:grid;gap:12px">
+    <div class="row sp"><h2 id="pName"></h2><span id="pDur"></span></div>
+    <canvas id="pCv"></canvas>
+    <p id="pWhy" style="max-width:75ch"></p>
+    <div class="row"><button class="go" id="bGo"></button><span class="dim" id="pFtp"></span></div>
+  </section>
+  <section id="list" aria-label="Workouts"></section>
+  <section id="histBox"><h2>Saved rides</h2><div id="hist"></div></section>
+</main>
+
+<style>
+#ride{height:100dvh;min-height:540px;max-width:1500px;margin:auto;padding:16px;container-type:size}
+#in{height:100%;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:40px minmax(0,1fr) 40px;gap:0 12px}
+#main,#mid{min-height:0}
+#main{display:grid;grid-template-rows:auto auto auto auto minmax(50px,1fr) auto auto;gap:8px}
+#ride button.m{border:0;padding:0;min-height:0;display:block;background:none;border-radius:0}
+.m small{display:block}
+.rail{display:flex;flex-direction:column;justify-content:space-between;padding:10px 0;font-size:13px;color:var(--dim);text-align:center}
+.rail i{height:2px;background:var(--line);width:100%}
+.rail i:nth-of-type(3n){width:72%}
+.rail.r i{margin-left:auto}
+.rail i.on{background:var(--cap);box-shadow:0 0 7px var(--acc)}
+.rail i.band{background:var(--amb);opacity:.75}
+.rail i.on.band{opacity:1}
+.rail.r i.on{background:var(--red);box-shadow:0 0 7px var(--red)}
+#hero{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0}
+#hero canvas{position:absolute;inset:0;height:100%}
+#hero>:not(canvas){position:relative}
+#hero b{display:block;font-weight:400;font-size:min(19cqw,23cqh);line-height:.95;letter-spacing:-.04em;color:var(--cap)}
+#hero .m:last-child{text-align:right}
+#dev{align-self:end;text-align:center;padding-bottom:4px}
+.g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px}
+.g+.g{border-top:1px dotted var(--line);padding-top:7px}
+.g b{font-size:clamp(20px,min(6.2cqw,5.4cqh),44px);font-weight:400;line-height:1.15;white-space:nowrap}
+.g i{font-style:normal;font-size:14px;color:var(--dim)}
+#vH{color:var(--red);text-shadow:0 0 12px #ff5a4866}
+body[data-mode=work] #vH{color:#ff7a66}
+#ride #lad{position:relative;height:42px;display:flex;width:100%;gap:3px;padding-top:20px!important}
+#lad span{border-top:2px solid var(--line);height:22px;padding-left:4px;font-size:13px;line-height:19px;color:var(--dim)}
+#lad span.on{border-color:var(--cap);background:linear-gradient(color-mix(in srgb,var(--acc) 65%,transparent),transparent);color:var(--cap);box-shadow:0 -2px 10px -2px var(--acc)}
+#lad i{position:absolute;top:0;width:2px;height:42px;background:var(--cap);box-shadow:0 0 8px var(--acc);transition:left .5s}
+#lad u{position:absolute;top:0;font-size:14px;line-height:18px;text-decoration:none;white-space:nowrap}
+#rCv{height:100%;position:absolute;inset:0}
+#say{min-height:64px;border-top:1px solid var(--line);padding-top:7px}
+#rpe{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-top:6px}
+#rpe button{padding:0;text-align:center;min-height:44px}
+.ctl{display:grid;grid-template-columns:1fr 1.5fr 1.5fr 1fr;gap:8px}
+.ctl button{min-height:58px;text-align:center;padding:4px;font-size:16px}
+#simbar button{min-height:44px;padding:4px 10px;font-size:14px}
+#simbar button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+#laps{display:none}
+#laps table{border-collapse:collapse;width:100%}
+#laps td,#laps th{padding:3px 8px 3px 0;text-align:right;font-weight:400;border-bottom:1px dotted var(--line)}
+#laps td:first-child,#laps th:first-child{text-align:left}
+#laps tr.on td{color:var(--cap);background:var(--fill)}
+@container (min-width:900px){#hero b{font-size:min(15cqw,22cqh)}#hero{gap:20px}}
+@container (min-width:900px) and (min-height:600px){#mid{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px}#laps{display:block;overflow:auto}}
+@container (max-width:519px){#in{grid-template-columns:minmax(0,1fr)}.rail,#ride #dev,#simbar .lb{display:none}#simbar{gap:5px}#hero{grid-template-columns:auto auto;justify-content:space-between}.g{gap:6px 8px}#rpe{grid-template-columns:repeat(5,1fr)}.ctl button{font-size:14px}.g .lb{letter-spacing:0;font-size:12px}}
+@container (max-height:640px){.opt{display:none}}
+</style>
+<main id="ride" hidden><div id="in">
+  <div class="rail" id="raC" aria-hidden="true"></div>
+  <div id="main">
+  <div>
+    <div class="row sp" style="gap:2px 14px;font-size:16px"><span id="rStep" class="glow"></span><span id="rTot"></span></div>
+    <div id="simbar" class="row" style="margin-top:6px"><span class="lb">Simulator</span><button data-x="1">1x</button><button data-x="10">10x</button><button data-x="60">60x</button><button id="bCoast">Stop pedalling</button></div>
+  </div>
+  <div id="hero"><canvas id="fx"></canvas>
+    <button class="m" data-h="p"><small class="lb">Power now, W</small><b id="vP" class="glow">0</b></button>
+    <button class="m" data-h="dev" id="dev"><span id="vDev"></span><small class="lb">vs target</small></button>
+    <button class="m" data-h="left"><small class="lb" id="lLeft"></small><b id="vL" class="glow">0:00</b></button>
+  </div>
+  <button class="m" data-h="zone" id="lad" aria-label="Power zone"></button>
+  <div style="display:grid;gap:7px">
+    <div class="g">
+      <button class="m" data-h="tgt"><small class="lb">Target</small><b id="vT"></b></button>
+      <button class="m" data-h="avg"><small class="lb">Interval avg</small><b id="vA"></b></button>
+      <button class="m" data-h="hr"><small class="lb">Heart rate</small><b id="vH"></b></button>
+      <button class="m" data-h="cad"><small class="lb">Cadence</small><b id="vC"></b></button>
+    </div>
+    <div class="g opt">
+      <button class="m" data-h="avgAll"><small class="lb">Ride avg</small><b id="vAA"></b></button>
+      <button class="m" data-h="hrAvg"><small class="lb">Int. avg HR</small><b id="vHA"></b></button>
+      <button class="m" data-h="kj"><small class="lb">Work</small><b id="vK"></b></button>
+      <button class="m" data-h="km"><small class="lb" id="lKm"></small><b id="vD"></b></button>
+    </div>
+  </div>
+  <div id="mid"><div style="position:relative;height:100%"><canvas id="rCv"></canvas></div><div id="laps"></div></div>
+  <div id="say" aria-live="polite"><p id="sayT"></p><div id="rpe" hidden></div></div>
+  <div class="ctl"><button id="bM">−5 W</button><button id="bP" class="go">Pause</button><button id="bN">Skip interval</button><button id="bU">+5 W</button></div>
+  </div>
+  <div class="rail r" id="raH" aria-hidden="true"></div>
+</div></main>
+
+<style>
+#rep table{border-collapse:collapse;width:100%}
+#rep td,#rep th{padding:7px 6px 7px 0;text-align:right;border-bottom:1px dotted var(--line);font-weight:400}
+#rep th{color:var(--dim);font-size:13px;vertical-align:bottom}
+#rep td:first-child,#rep th:first-child{text-align:left}
+#rep .f{display:grid;grid-template-columns:170px minmax(0,1fr);gap:16px;border-top:1px solid var(--line);padding:14px 0}
+#rep .f b{font-size:30px;font-weight:400;line-height:1.1;color:var(--cap)}
+#rep .f p{max-width:70ch}
+#repCv{height:min(36vh,280px)}
+@media(max-width:480px){#rep td,#rep th{font-size:13px}#rep .f{grid-template-columns:1fr;gap:6px}}
+</style>
+<main id="rep" class="wrap" hidden>
+  <div class="row sp"><h1 id="qT"></h1><button id="bHome">Close report</button></div>
+  <p id="qS" class="dim"></p>
+  <canvas id="repCv"></canvas>
+  <div id="qTab"></div>
+  <section><h2 style="margin-bottom:12px">What to look at</h2><div id="qF"></div></section>
+  <div class="row"><button class="go" id="bCopy">Copy summary</button><button id="bDel">Delete ride</button></div>
+</main>
+
+<dialog id="dlg"><h2 id="dT"></h2><p id="dB"></p><button class="go" id="bDlg">Close</button></dialog>
+
+<style>
+#set label{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:12px;align-items:center}
+#set input{background:var(--fill);border:1px solid var(--line);border-radius:4px;min-height:46px;font-size:16px;padding:6px 10px;width:100%}
+#set input[type=checkbox]{width:28px;min-height:28px;justify-self:end;accent-color:var(--amb)}
+#log{font-size:13px;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);padding:8px;margin:8px 0}
+</style>
+<dialog id="set">
+  <h2>Settings</h2>
+  <label>Threshold (FTP), W<input id="sFtp" type="number" inputmode="numeric" min="60" max="500"></label>
+  <label>Threshold is tested<input id="sOk" type="checkbox"></label>
+  <label>A2-A4 intervals, % of FTP<input id="sWork" type="number" inputmode="numeric" min="50" max="130"></label>
+  <label>A1 starting power, % of FTP<input id="sA1" type="number" inputmode="numeric" min="50" max="110"></label>
+  <label>B easy ride, % of FTP<input id="sBase" type="number" inputmode="numeric" min="40" max="80"></label>
+  <label>Warm-up, recovery, cool-down, %<input id="sEasy" type="number" inputmode="numeric" min="30" max="70"></label>
+  <label>Max heart rate, if you know it<input id="sMax" type="number" inputmode="numeric" min="120" max="230"></label>
+  <label>Beep before interval changes<input id="sSnd" type="checkbox"></label>
+  <label>Moving particles<input id="sFx" type="checkbox"></label>
+  <details><summary>Connection log</summary><div id="log"></div><button id="bLog">Copy log</button></details>
+  <button class="go" id="bSetX">Save</button>
+</dialog>
+
+<script>
+const $=i=>document.getElementById(i);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('bl.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('bl.'+k,JSON.stringify(v));return true}catch{return false}},del(k){try{localStorage.removeItem('bl.'+k)}catch{}}};
+const mmss=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const n0=v=>v==null?'--':Math.round(v);
+const sgn=v=>(Math.round(v)>0?'+':Math.round(v)<0?'−':'')+Math.abs(Math.round(v));
+const pl=(v,d=1)=>v.toFixed(d);
+
+/* ---------- settings and workouts ---------- */
+const S={ftp:175,ok:false,work:95,a1:80,base:65,easy:50,max:null,snd:false,fx:true,...store.get('set',{})};
+const W={
+ A1:{name:'A1, baseline',w:10,n:3,d:8,c:10,why:'Three even intervals that show where your threshold is. They start cautiously. Add 5 W at a time until it feels hard but steady to the last minute.'},
+ A2:{name:'A2, threshold',w:10,n:3,d:10,c:8,why:'More time just below threshold. It teaches your body to keep up with oxygen demand, which is what runs out on climbs.'},
+ A3:{name:'A3, threshold',w:10,n:2,d:15,c:8,why:'The same work in longer blocks. This is where you best see whether heart rate holds steady.'},
+ A4:{name:'A4, easier week',w:10,n:2,d:10,c:10,why:'Less work, so your body has time to adapt. Compare heart rate with A2: the same power should cost the same or less.'},
+ B:{name:'B, easy ride',w:5,n:1,d:40,c:5,base:true,why:'Conversation pace, cadence 85-95. It builds the aerobic base that helps you recover faster at the top of a climb.'}
+};
+function build(id){const w=W[id],e=S.easy,p=w.base?S.base:id==='A1'?S.a1:S.work,o=[{k:'warm',d:w.w*60,pct:e}];
+ for(let i=1;i<=w.n;i++){o.push({k:w.base?'base':'work',d:w.d*60,pct:p,n:i});if(i<w.n)o.push({k:'rest',d:300,pct:e})}
+ o.push({k:'cool',d:w.c*60,pct:e});return o}
+const hard=s=>s.k==='work'||s.k==='base';
+const KN={warm:'Warm-up',rest:'Recovery',cool:'Cool-down',base:'Easy ride',work:'Interval'};
+const Z=[[0,55,'Z1','recovery'],[55,75,'Z2','endurance'],[75,90,'Z3','tempo'],[90,105,'Z4','threshold'],[105,120,'Z5','VO2max'],[120,140,'Z6','anaerobic']];
+const zone=pct=>Z.find(z=>pct<z[1])||Z[5];
+
+/* ---------- data sources: trainer, strap, simulator ---------- */
+const D={p:null,cad:null,spd:null,hr:null,tp:0,tc:0,th:0,ts:0};
+const logs=[];function log(t){logs.push(new Date().toLocaleTimeString('en-GB')+'  '+t);if(logs.length>200)logs.shift();$('log').textContent=logs.join('\n')}
+const hex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
+const T={dev:null,on:false,cp:null,min:40,max:600,last:null,want:null,busy:false};
+const H={dev:null,on:false};
+let sim=null;
+let q=Promise.resolve();const gatt=f=>(q=q.then(f,f));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+function onBike(e){const v=e.target.value,f=v.getUint16(0,true),now=Date.now();let o=2;
+ if(T.raw<3){T.raw++;log('data '+hex(v))}
+ try{
+ if(!(f&1)){D.spd=v.getUint16(o,true)/100;D.ts=now;o+=2}
+ if(f&2)o+=2;
+ if(f&4){D.cad=v.getUint16(o,true)/2;D.tc=now;T.ftc=now;o+=2}
+ if(f&8)o+=2;if(f&16)o+=3;if(f&32)o+=2;
+ if(f&64){D.p=Math.max(0,v.getInt16(o,true));D.tp=now;T.ftp=now;o+=2}
+ if(f&128)o+=2;if(f&256)o+=5;
+ if(f&512){const h=v.getUint8(o);if(h&&!H.on){D.hr=h;D.th=now}}
+ }catch(x){log('unreadable packet '+hex(v))}
+ pump()}
+/* fallback: Cycling Power, when FTMS gives no power or cadence */
+let crank=null;
+function onCps(e){const v=e.target.value,f=v.getUint16(0,true),now=Date.now();let o=4;
+ if(now-(T.ftp||0)>3000){D.p=Math.max(0,v.getInt16(2,true));D.tp=now}
+ if(f&1)o+=1;if(f&4)o+=2;if(f&16)o+=6;
+ if(f&32&&now-(T.ftc||0)>3000){const r=v.getUint16(o,true),t=v.getUint16(o+2,true);
+  if(crank){const dr=(r-crank.r)&65535,dt=(t-crank.t)&65535;if(dt){D.cad=dr/dt*1024*60;crank={r,t,at:now}}else if(now-crank.at>2500)D.cad=0;D.tc=now}else crank={r,t,at:now}}
+ pump()}
+let cpWait=null;
+function onCp(e){const v=e.target.value;if(v.getUint8(0)===0x80&&cpWait){cpWait({op:v.getUint8(1),res:v.getUint8(2)})}}
+function cmd(...b){return gatt(async()=>{if(!T.cp)throw Error('no control channel');
+ const r=new Promise(ok=>{cpWait=ok;setTimeout(()=>ok({res:0}),3000)});
+ await T.cp.writeValueWithResponse(new Uint8Array(b));const a=await r;cpWait=null;
+ if(a.res!==1)log('command '+b[0]+': '+(a.res?'refused, code '+a.res:'no reply'));return a.res})}
+async function openTr(){const s=await T.dev.gatt.connect();const f=await s.getPrimaryService(0x1826);
+ const bike=await f.getCharacteristic(0x2AD2);bike.oncharacteristicvaluechanged=onBike;
+ const cp=await f.getCharacteristic(0x2AD9);cp.oncharacteristicvaluechanged=onCp;
+ await gatt(()=>cp.startNotifications());await gatt(()=>bike.startNotifications());
+ try{const c=await f.getCharacteristic(0x2AD8),v=await gatt(()=>c.readValue());T.min=Math.max(0,v.getInt16(0,true));T.max=v.getInt16(2,true)||600;log('power range '+T.min+'-'+T.max+' W')}catch{log('trainer gave no power range')}
+ try{const c=await(await s.getPrimaryService(0x1818)).getCharacteristic(0x2A63);c.oncharacteristicvaluechanged=onCps;await gatt(()=>c.startNotifications())}catch{log('no fallback power channel')}
+ T.cp=cp;T.raw=0;crank=null;
+ const r=await cmd(0);if(r>1)throw Error('the trainer refused control. Close other apps that use it');
+ await cmd(7);T.on=true;T.last=null;log('trainer connected: '+(T.dev.name||'no name'));setW(T.want??50)}
+async function openHr(){const s=await H.dev.gatt.connect(),c=await(await s.getPrimaryService(0x180D)).getCharacteristic(0x2A37);
+ c.oncharacteristicvaluechanged=e=>{const v=e.target.value;D.hr=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);if(!D.hr)D.hr=null;D.th=Date.now();pump()};
+ await c.startNotifications();H.on=true;log('strap connected: '+(H.dev.name||'no name'))}
+async function retry(X,open,nm){if(X.re)return;X.re=true;for(let i=0;i<60&&!X.on;i++){await wait(Math.min(1000+i*500,5000));try{await open();say(nm+' reconnected.')}catch(e){log(nm+': retrying, '+e.message)}ui()}X.re=false}
+const BTN={T:'bTr',H:'bHr'};
+async function pair(X,open,opt,nm){
+ if(!navigator.bluetooth){say('This browser has no Bluetooth support. Open the page in Chrome on Android, Windows or Mac. The simulator works everywhere.');return}
+ try{say('Pick your device from the list.');const d=await navigator.bluetooth.requestDevice(opt);
+  if(X.dev!==d){X.dev=d;d.addEventListener('gattserverdisconnected',()=>{const was=X.on;X.on=false;if(X===T)T.cp=null;log(nm+' disconnected');ui();if(was)retry(X,open,nm)})}
+  say('Connecting...');if(X===T)sim=null;await open();say(nm+' connected.')}
+ catch(e){log(nm+': '+e.name+' '+e.message);
+  if(X===T&&X.dev?.gatt.connected&&!X.on)X.dev.gatt.disconnect();
+  say(e.name==='NotFoundError'?'No device picked. If the list was empty, turn the cranks or put the strap on, and close other apps that use it.':e.name==='SecurityError'||e.name==='NotAllowedError'?'The preview on Claude has no Bluetooth access. The simulator works here; to connect a trainer, open the app at its own web address.':'Could not connect: '+e.message+'.')}
+ ui()}
+/* only the newest target is ever sent */
+async function setW(w){w=Math.round(Math.min(T.max,Math.max(T.min,w)));T.want=w;if(sim){sim.t=w;return}
+ if(T.busy||!T.on)return;T.busy=true;
+ try{while(T.on&&T.want!==T.last){const x=T.want,b=x&65535;let r=await cmd(5,b&255,b>>8);if(r===5){await cmd(0);r=await cmd(5,b&255,b>>8)}T.last=x}}catch(e){log('power target: '+e.message);setTimeout(()=>{if(T.on)setW(T.want)},2000)}T.busy=false}
+function simStep(){const m=sim;m.n++;const w=m.coast?0:1,g=w*m.t;m.p+=(g-m.p)*.45;m.c+=((w?88+4*Math.sin(m.n/47):0)-m.c)*.4;
+ const x=m.p/(S.ftp||175);m.load+=Math.max(0,x-.6)*.012;const h=70+w*20+x*82+m.load;m.h+=(h-m.h)*(h>m.h?.022:.026);
+ D.p=Math.max(0,m.p+(w?(Math.random()-.5)*9:0));if(D.p<3)D.p=0;D.cad=Math.max(0,m.c+(w?(Math.random()-.5)*3:0));D.hr=Math.round(m.h);D.spd=Math.cbrt(Math.max(0,m.p))*5.6;D.tp=D.tc=D.th=D.ts=Date.now()}
+
+/* ---------- workout engine, one step per second ---------- */
+let R=null,lastPump=0,acc=0,stopped=0,moving=0,flash=0,sel='A1';
+const base5=(ftp,s)=>Math.round(ftp*s.pct/500)*5;
+const tgt=(i=R.i)=>{const s=R.steps[i];return Math.max(40,base5(R.ftp,s)+(hard(s)?R.bias.hard:R.bias.easy))};
+const total=st=>st.reduce((a,s)=>a+s.d,0);
+const startOf=(st,i)=>total(st.slice(0,i));
+function begin(r){R=r;stopped=moving=acc=0;lastPump=Date.now();show('ride');lock();setW(50);render()}
+function start(){begin({id:sel,ftp:S.ftp,ok:S.ok,steps:build(sel),i:0,t:0,bias:{hard:0,easy:0},tg:[],smp:[],skip:{},rpe:{},pause:'idle',ramp:0,at:Date.now(),sim:!!sim,fresh:true})}
+function pump(){const now=Date.now();if(!R||$('ride').hidden){lastPump=now;return}
+ acc+=(now-lastPump)/1000*(sim?sim.x:1);lastPump=now;let n=Math.floor(acc);if(!n)return;acc-=n;
+ for(let j=0;j<n&&R;j++){if(sim)simStep();second(sim||j===n-1)}
+ if(R)render()}
+function second(live){const now=Date.now(),ok=(t,x=5000)=>live&&now-t<x;
+ const p=ok(D.tp)?D.p:null,c=ok(D.tc)?D.cad:null,h=ok(D.th,8000)?D.hr:null,v=ok(D.ts)?D.spd:null;
+ const still=p!=null&&p<15&&(c==null||c<20),go=(c!=null&&c>=40&&p!=null)||(p!=null&&p>=30);
+ stopped=still?stopped+1:0;moving=go?moving+1:0;
+ if(!sim&&!T.on){if(!R.pause)halt('lost')}
+ else if(!R.pause&&stopped>=4)halt('idle');
+ else if((R.pause==='idle'||R.pause==='lost')&&moving>=2){R.pause=null;R.fresh=false;R.ramp=10}
+ if(R.pause)return;
+ let w=tgt();if(R.ramp>0){w=Math.round(w*(1-R.ramp*.05));R.ramp--}setW(w);
+ R.smp.push([R.i,R.t,p,h,c,v]);R.tg[R.i]=tgt();R.t++;
+ const s=R.steps[R.i],left=s.d-R.t;if(S.snd&&left>0&&left<=3)beep(600);
+ if(left<=0)next();
+ if(R&&!R.sim&&R.smp.length%10===0)store.set('live',R)}
+function halt(k){R.pause=k;setW(50);if(!R.sim)store.set('live',R)}
+function next(){R.i++;R.t=0;R.ramp=0;if(S.snd)beep(950);if(R.i>=R.steps.length)finish();else if(!R.pause)setW(tgt())}
+function bump(d){const s=R.steps[R.i],k=hard(s)?'hard':'easy',n=tgt()+d;if(n<40||n>T.max)return;R.bias[k]+=d;R.tg[R.i]=tgt();if(!R.pause&&!R.ramp)setW(tgt());render()}
+let ac;function beep(f){try{ac??=new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.12;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.13)}catch{}}
+let wl;async function lock(){try{wl=await navigator.wakeLock.request('screen')}catch{log('could not keep the screen awake')}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&R){lock();pump()}});
+
+/* ---------- analysis ---------- */
+const col=(a,i)=>a.map(x=>x[i]).filter(x=>x!=null);
+const lapS=(smp,i)=>smp.filter(x=>x[0]===i);
+function drift(a){const b=a.filter(x=>x[1]>=180&&x[2]!=null&&x[3]);if(b.length<240)return null;const m=b.length>>1,A=b.slice(0,m),B=b.slice(m),h1=avg(col(A,3)),h2=avg(col(B,3)),p1=avg(col(A,2)),p2=avg(col(B,2));return p1&&p2?{bpm:h2-h1,pct:(p1/h1-p2/h2)/(p1/h1)*100}:null}
+function recov(smp,i){const a=col(lapS(smp,i).slice(-10),3),b=col(lapS(smp,i+1).filter(x=>x[1]>=56&&x[1]<=64),3);return a.length&&b.length?avg(a)-avg(b):null}
+function np(smp){const p=smp.map(x=>x[2]??0);if(p.length<600)return null;let s=0,o=0,c=0;for(let i=0;i<p.length;i++){s+=p[i];if(i>=30)s-=p[i-30];if(i>=29){o+=(s/30)**4;c++}}return(o/c)**.25}
+function finish(){const r=R;R=null;setW(50);store.del('live');try{wl?.release()}catch{}
+ if(r.smp.length<30){show('home');say('The ride was under 30 seconds, so it was not saved.');return}
+ const laps=r.steps.map((s,i)=>{const a=lapS(r.smp,i);return{k:s.k,n:s.n,d:a.length,full:a.length>=s.d,t:r.tg[i]??null,p:avg(col(a,2)),h:avg(col(a,3)),c:avg(col(a,4)),rpe:r.rpe[i]??null,dr:hard(s)?drift(a):null,rec:hard(s)?recov(r.smp,i):null}}).map((l,i)=>({...l,i})).filter(l=>l.d);
+ const q={id:r.id,at:r.at,ftp:r.ftp,ok:r.ok,sim:r.sim,steps:r.steps,tg:r.steps.map((s,i)=>r.tg[i]??base5(r.ftp,s)),laps,dur:r.smp.length,p:avg(col(r.smp,2)),h:avg(col(r.smp,3)),np:np(r.smp),kj:col(r.smp,2).reduce((a,b)=>a+b,0)/1000,smp:r.smp.filter((_,i)=>i%5===0).map(x=>x.map(v=>v==null?null:Math.round(v)))};
+ q.done=r.i>=r.steps.length&&laps.every(l=>l.full);
+ if(!q.sim){const h=store.get('hist',[]);h.unshift(q);while(!store.set('hist',h)&&h.length>1)h.pop()}
+ report(q)}
+
+function lesson(){const s=R.steps[R.i],a=lapS(R.smp,R.i),l5=a.slice(-15),c=avg(col(l5,4)),h=avg(col(a.slice(-5),3)),o=[];
+ if(R.pause==='lost')return'Trainer connection lost. Retrying, the clock is stopped.';
+ if(R.pause==='idle')return R.fresh?'Start pedalling and the clock starts by itself.':'Clock stopped, resistance off. Start pedalling to continue; power comes back over 10 seconds.';
+ if(R.pause)return'Paused. Resistance is off.';
+ if(!hard(s)){
+  const pi=R.i-1;if(s.k!=='warm'&&R.t>65){const r=recov(R.smp,pi);if(r!=null&&r>0)o.push('Heart rate fell '+n0(r)+' beats in the first minute after the interval. As that number grows over the weeks, you recover faster.')}
+  if(s.k==='warm')o.push(W[R.id].why,'The warm-up gets oxygen delivery going. Without it the first interval feels harder than it is.');
+  if(s.k==='rest')o.push('Keep the legs turning lightly. Moving helps you recover faster than stopping.');
+  if(s.k==='cool')o.push('Heart rate falls more slowly than power. That is normal after longer work.');
+ }else{
+  if(c!=null&&a.length>15&&c<65)return'Cadence '+n0(c)+'. In ERG, the slower you pedal, the harder each stroke gets. Speed up, or stop for a moment and the resistance lets go.';
+  if(s.k==='base'&&c!=null&&a.length>30&&(c<85||c>95))o.push('Cadence '+n0(c)+', aiming for 85-95. '+(c<85?'Lighter, quicker strokes tire the muscles less.':'Ease off a little, the power stays the same.'));
+  if(R.t<150)o.push('Heart rate lags power by 1-3 minutes. Early in an interval, watch the watts, not the pulse.');
+  const w0=a.filter(x=>x[1]>=180&&x[1]<210),e=avg(col(w0,3)),pe=avg(col(w0,2)),pn=avg(col(a.slice(-30),2));
+  if(R.t>300&&e&&h&&Math.abs(pn-pe)<8){const d=h-e;o.push(d>=4?'Same power, but heart rate is up '+n0(d)+' since minute 3. That is drift: heat and fatigue building. A fan helps.':'Heart rate has been flat since minute 3, so this power is not getting more expensive.'+(R.id==='A1'?' If your breathing is calm, add 5 W.':''))}
+  const pi=R.steps.findIndex(x=>hard(x)&&x.n===s.n-1);
+  if(pi>=0&&R.t>180){const b=avg(col(lapS(R.smp,pi).filter(x=>Math.abs(x[1]-R.t)<6),3));if(b&&h)o.push('Heart rate is '+(Math.abs(h-b)<1?'the same as':n0(Math.abs(h-b))+(h>b?' higher':' lower')+' than')+' at this minute of the previous interval.')}
+  if(s.k==='base')o.push('Check: can you speak in full sentences? If not, drop 5 W, even if the watts look easy.');
+  else o.push(R.id==='A1'?'The right power makes the last minute hard, while your legs still turn as smoothly as in the first.':'Just below threshold, breathing is deep but even. If it turns ragged, you are above it.');
+  if(s.d-R.t<60&&s.k==='work')return'Last minute. Keep the cadence even, no sprint at the end.';
+ }
+ return o[Math.floor(R.t/20)%o.length]}
+
+/* ---------- ride screen ---------- */
+$('lad').innerHTML=Z.map(z=>`<span style="width:${(z[1]-z[0])/1.4}%">${z[2]}</span>`).join('')+'<i></i><u></u>';
+$('rpe').innerHTML=[1,2,3,4,5,6,7,8,9,10].map(i=>`<button data-r="${i}">${i}</button>`).join('');
+/* side rails: cadence 50-110 on the left, heart rate 80-185 on the right */
+const RN=21,railV=(lo,hi,i)=>hi-(hi-lo)*i/(RN-1);
+const rail=(id,u,lo,hi)=>$(id).innerHTML=`<span>${u}</span><span>${hi}</span>`+'<i></i>'.repeat(RN)+`<span>${lo}</span>`;
+rail('raC','rpm',50,110);rail('raH','bpm',80,185);
+$('raC').querySelectorAll('i').forEach((e,i)=>{const v=railV(50,110,i);if(v>=84.9&&v<=95.1)e.classList.add('band')});
+const lit=(id,lo,hi,v)=>$(id).querySelectorAll('i').forEach((e,i)=>e.classList.toggle('on',v!=null&&railV(lo,hi,i)<=v));
+function set(id,v,u){const e=$(id);e.textContent=v;if(u){const i=document.createElement('i');i.textContent=' '+u;e.append(i)}}
+const FX={p:0,t:1,c:0,dev:0};
+function render(){if(!R)return;const s=R.steps[R.i],a=lapS(R.smp,R.i),T0=tgt(),el=startOf(R.steps,R.i)+R.t,tot=total(R.steps);
+ document.body.dataset.mode=R.pause?'':s.k==='work'?'work':s.k==='base'?'base':'';
+ const N=R.steps.filter(hard).length;
+ $('rStep').textContent=R.id+' / '+(s.k==='rest'?'Recovery before '+R.steps[R.i+1].n+' of '+N:KN[s.k]+(s.k==='work'?' '+s.n+' of '+N:''));
+ $('rTot').textContent=mmss(R.smp.length)+' ridden, '+mmss(tot-el)+' left';
+ const now=Date.now(),fp=now-D.tp<5000,l3=col(R.smp.slice(-3),2),p=R.pause?(fp?D.p:null):avg(l3),cad=now-D.tc<5000?D.cad:null;
+ set('vP',n0(p));set('vL',mmss(s.d-R.t));$('lLeft').textContent='Left of '+mmss(s.d);
+ const dv=p==null||R.pause?null:p-T0;$('vDev').textContent=dv==null?'--':sgn(dv)+' W';
+ set('vT',T0,'W');set('vA',n0(avg(col(a,2))),'W');
+ const h=now-D.th<8000?D.hr:null;set('vH',n0(h),h&&S.max?n0(h/S.max*100)+'%':'');
+ set('vC',n0(cad));lit('raC',50,110,cad);lit('raH',80,185,h);
+ set('vAA',n0(avg(col(R.smp,2))),'W');set('vHA',n0(avg(col(a,3))));
+ set('vK',n0(col(R.smp,2).reduce((x,y)=>x+y,0)/1000),'kJ');
+ set('vD',pl(col(R.smp,5).reduce((x,y)=>x+y,0)/3600),'km');$('lKm').textContent=D.spd!=null&&now-D.ts<5000?'At '+n0(D.spd)+' km/h':'Distance';
+ const pc=(p??0)/R.ftp*100,z=zone(pc),x=Math.min(139,pc)/1.4;
+ [...$('lad').querySelectorAll('span')].forEach((e,i)=>e.classList.toggle('on',Z[i]===z));
+ const L=$('lad');L.querySelector('i').style.left=x+'%';const u=L.querySelector('u');u.textContent=n0(pc)+'% of FTP, '+z[3];u.style.cssText=x>50?`right:${100-x+1}%`:`left:${x+1.5}%`;
+ $('bP').textContent=R.pause==='user'?'Resume':'Pause';$('bN').textContent=R.pause==='user'?'End ride':'Skip interval';
+ const pi=R.i-1,ask=pi>=0&&hard(R.steps[pi])&&R.rpe[pi]==null&&lapS(R.smp,pi).length>60&&!R.pause;
+ $('rpe').hidden=!ask;$('sayT').textContent=ask?'How hard was that? 1 is a stroll, 10 is all out.':lesson();
+ $('simbar').hidden=!sim;if(sim){document.querySelectorAll('#simbar [data-x]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.x===sim.x));$('bCoast').textContent=sim.coast?'Start pedalling':'Stop pedalling'}
+ $('laps').innerHTML='<table><tr class="dim"><th>Block</th><th>target</th><th>power</th><th>HR</th><th>rpm</th></tr>'+R.steps.map((s,i)=>{const b=lapS(R.smp,i);return`<tr class="${i===R.i?'on':''}"><td>${KN[s.k]}${s.k==='work'?' '+s.n:''}</td><td>${i<R.i?R.tg[i]??tgt(i):tgt(i)}</td><td>${n0(avg(col(b,2)))}</td><td>${n0(avg(col(b,3)))}</td><td>${n0(avg(col(b,4)))}</td></tr>`}).join('')+'</table>';
+ {const b=$('laps').querySelector('.on');if(b)$('laps').scrollTop=b.offsetTop-60}
+ chart($('rCv'),R.steps,R.steps.map((s,i)=>i<R.i?R.tg[i]??tgt(i):tgt(i)),R.smp,R.ftp,el);
+ Object.assign(FX,{p:p??0,t:T0,c:R.pause?0:cad??(p>0?85:0),dev:dv??0});if(!fxOn())field(0)}
+
+/* particle field: speed follows cadence, density follows power against target.
+   Horizon line is the target; the brackets are you, above or below it. */
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const fxOn=()=>S.fx&&!calm.matches;
+const PT=Array.from({length:260},()=>({a:Math.random()*Math.PI*2,r:Math.random(),v:.5+Math.random()}));
+let bk=0;
+function size(cv){const w=cv.clientWidth,h=cv.clientHeight,r=Math.min(2,devicePixelRatio||1);if(!w||!h)return null;const W2=Math.round(w*r),H2=Math.round(h*r);if(cv.width!==W2||cv.height!==H2){cv.width=W2;cv.height=H2}const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return[g,w,h]}
+function field(dt){const q=size($('fx'));if(!q)return;const[g,w,h]=q,cs=getComputedStyle(document.body),A=cs.getPropertyValue('--acc').trim(),d=$('dev'),vis=d.offsetWidth>0,cx=vis?d.offsetLeft+d.offsetWidth/2:w/2,cy=h*.46,sp=FX.c/90,n=Math.round(PT.length*Math.min(1,FX.p/Math.max(1,FX.t)));
+ g.strokeStyle=A;g.lineCap='round';
+ for(let i=0;i<n;i++){const p=PT[i];p.r+=dt*p.v*sp*.55*(.15+p.r);if(p.r>1){p.r=.04+Math.random()*.1;p.a=Math.random()*Math.PI*2}
+  const R1=p.r*p.r,R2=Math.max(0,p.r-.02-.05*sp*p.r)**2,X=Math.cos(p.a)*w*.62,Y=Math.sin(p.a)*h*.9;
+  g.globalAlpha=Math.min(.5,p.r*.75);g.lineWidth=.6+p.r*1.3;g.beginPath();g.moveTo(cx+X*R2,cy+Y*R2);g.lineTo(cx+X*R1,cy+Y*R1);g.stroke()}
+ g.globalAlpha=1;if(!vis)return;
+ const half=Math.min(d.offsetWidth/2-4,230),want=-Math.max(-1,Math.min(1,FX.dev/25))*h*.3;bk=dt?bk+(want-bk)*Math.min(1,dt*3):want;
+ g.strokeStyle=cs.getPropertyValue('--cap').trim();g.shadowColor=A;g.shadowBlur=8;g.lineWidth=1.5;
+ g.beginPath();g.moveTo(cx-half,cy);g.lineTo(cx+half,cy);g.stroke();
+ const y=cy+bk,b=half*.55;g.lineWidth=2.5;g.beginPath();g.moveTo(cx-b,y-9);g.lineTo(cx-b*.3,y-9);g.lineTo(cx-b*.3,y);g.moveTo(cx+b,y-9);g.lineTo(cx+b*.3,y-9);g.lineTo(cx+b*.3,y);g.stroke();g.shadowBlur=0}
+let fl=0;function loop(t){requestAnimationFrame(loop);if(!R||!fxOn()||document.hidden||t-fl<40)return;const dt=Math.min(.1,(t-fl)/1000);fl=t;field(dt)}
+requestAnimationFrame(loop);
+
+/* ---------- chart: glowing caps are targets, thin line is your power, red is heart rate ---------- */
+const FT='"Share Tech Mono",monospace',CO={work:['#ffbf4a','#fff0c4'],base:['#6fe0a0','#dcffe6'],easy:['#3fb8ba','#b8f4ef']};
+const rgba=(h,a)=>`rgba(${parseInt(h.slice(1,3),16)},${parseInt(h.slice(3,5),16)},${parseInt(h.slice(5,7),16)},${a})`;
+function chart(cv,st,tg,smp,ftp,now,mini){const q=size(cv);if(!q)return;const[g,w,h]=q,plan=!smp.length&&now==null;
+ const tot=total(st),top=Math.max(ftp*1.15,...tg.map(x=>x*1.15)),X=t=>t/tot*w,Y=p=>h-2-Math.min(1.06,p/top)*(h-(mini?4:20));
+ g.font='14px '+FT;
+ if(!mini){g.fillStyle='rgba(140,220,214,.28)';for(let p=50;p<top;p+=50)for(let x=0;x<w;x+=6)g.fillRect(x,Math.round(Y(p)),1.5,1)}
+ const off=st.map((_,i)=>startOf(st,i));
+ st.forEach((s,i)=>{const c=CO[s.k]||CO.easy,x=X(off[i])+1.5,bw=Math.max(1,X(s.d)-3),y=Y(tg[i]),gd=g.createLinearGradient(0,y,0,h),live=now==null||now<off[i]+s.d;
+  gd.addColorStop(0,rgba(c[0],live?.62:.34));gd.addColorStop(.45,rgba(c[0],.14));gd.addColorStop(1,rgba(c[0],.02));g.fillStyle=gd;g.fillRect(x,y,bw,h-y);
+  if(!mini){g.fillStyle='rgba(42,123,255,.55)';g.fillRect(x-1.2,y+1.5,bw,2);g.shadowColor=c[0];g.shadowBlur=live?12:4}
+  g.fillStyle=live?c[1]:c[0];g.fillRect(x,y,bw,mini?2:2.5);g.shadowBlur=0;
+  if(plan&&!mini&&bw>42){g.fillStyle=c[1];g.fillText(tg[i]+' W',x+5,y+22);g.fillText(s.d/60+' min',x+5,y+40)}
+  if(!plan&&!mini&&hard(s)&&bw>30){const m=avg(col(lapS(smp,i),2));if(m!=null&&(now==null||now>=off[i]+s.d)){g.fillStyle=c[1];g.textAlign='right';g.fillText(n0(m),x+bw,Math.max(12,y-7));g.textAlign='left'}}});
+ if(mini)return;
+ g.strokeStyle='rgba(205,247,240,.55)';g.setLineDash([2,4]);g.lineWidth=1;g.beginPath();g.moveTo(0,Y(ftp));g.lineTo(w,Y(ftp));g.stroke();g.setLineDash([]);
+ g.fillStyle='#a9d9d3';g.fillText('FTP '+ftp+' W',2,Y(ftp)-5);
+ const HY=v=>h-4-(Math.min(195,Math.max(60,v))-60)/135*(h-24);
+ const line=(k,f,c,lw,sm)=>{g.strokeStyle=c;g.lineWidth=lw;g.beginPath();let up=true,b=[],lx=0,ly=0;for(const s of smp){if(s[k]==null){up=true;b=[];continue}b.push(s[k]);if(b.length>sm)b.shift();lx=X(off[s[0]]+s[1]);ly=f(avg(b));up?g.moveTo(lx,ly):g.lineTo(lx,ly);up=false}g.stroke();return[lx,ly]};
+ const dense=smp.length>1&&smp[1][1]-smp[0][1]===1;
+ line(2,Y,'rgba(226,255,250,.85)',1.1,dense?5:1);g.shadowColor='#ff3a28';g.shadowBlur=8;const e=line(3,HY,'#ff5a48',1.8,1);g.shadowBlur=0;
+ if(col(smp.slice(-20),3).length){g.fillStyle='#ff8272';g.fillText('HR',Math.min(w-20,e[0]+6),Math.max(12,e[1]-7))}
+ if(now!=null){g.fillStyle='#e2fffa';g.fillRect(X(now)-.75,0,1.5,h)}}
+
+/* ---------- report ---------- */
+let Q=null;
+function report(q){Q=q;show('rep');const wk=q.laps.filter(l=>l.k==='work'||l.k==='base'),d=new Date(q.at);
+ $('qT').textContent=W[q.id].name;$('qS').textContent=d.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+', '+mmss(q.dur)+', average '+n0(q.p)+' W'+(q.h?', heart rate '+n0(q.h):'')+', '+n0(q.kj)+' kJ.'+(q.sim?' Simulated, so it is not saved to your rides.':'');
+ $('qTab').innerHTML='<table><tr><th>Block</th><th>time</th><th>target W</th><th>avg W</th><th>HR</th><th>rpm</th><th>effort</th></tr>'+q.laps.map(l=>`<tr><td>${KN[l.k]}${l.k==='work'?' '+l.n:''}${l.full?'':' (partial)'}</td><td>${mmss(l.d)}</td><td>${n0(l.t)}</td><td style="color:var(--cap)">${n0(l.p)}</td><td>${n0(l.h)}</td><td>${n0(l.c)}</td><td>${l.rpe??''}</td></tr>`).join('')+'</table>';
+ const F=[],f=(v,t,b,btn)=>F.push([v,t,b,btn]),A=wk[0],Bz=wk[wk.length-1],full=wk.filter(l=>l.full);
+ if(q.id==='A1'&&full.length>=2){const m=avg(full.map(l=>l.p)),r=full[full.length-1].rpe;
+  if(r==null)f(n0(m)+' W','Interval average','Without an effort rating I can\'t suggest a threshold: the same watts can be easy or right on the limit. Set the threshold yourself in Settings.');
+  else if(r<=5)f('over '+n0(m)+' W','Your threshold','An effort of '+r+' out of 10 means you had plenty left. This ride only shows the lower limit. Repeat A1 and start 10-15 W higher.');
+  else{const e=Math.round(m*(r>=9?.93:r===8?.96:1)/5)*5;f('~'+e+' W','Threshold estimate','A cautious estimate from your '+n0(m)+' W average and effort of '+r+' out of 10. You can ride eight minutes harder than threshold, so after hard intervals I take off a few percent. It is an approximation, not a test.',e)}}
+ if(wk.length>1&&A.h&&Bz.h){const x=Bz.h-A.h,dp=Bz.p-A.p;f(sgn(x)+' bpm','Heart rate, last interval against first',(Math.abs(dp)>5?'Power also changed by '+sgn(dp)+' W, so part of this is the watts. ':'At the same power, this is the pure cost of fatigue. ')+(x>8?'A big rise suggests the target is ambitious or the room was hot.':'A small difference means you have endurance to spare at this power.'))}
+ const dr=wk.filter(l=>l.dr);if(dr.length){const l=dr.reduce((a,b)=>b.dr.pct>a.dr.pct?b:a),v=l.dr.pct;f(pl(Math.max(0,v))+'%','Heart rate drift'+(wk.length>1?', highest: interval '+l.n:''),q.id==='B'?(v<5?'Under 5% is commonly read as a sign that your aerobic base covers this power for this long.':'Over 5%: at this power your heart has to work harder and harder to keep up. Drop 5-10 W next time.'):'How much your watts per heartbeat fell between the first and second half of the interval, leaving out the first three minutes. It should shrink from week to week.')}
+ const rc=wk.filter(l=>l.rec!=null);if(rc.length)f(rc.map(l=>n0(l.rec)).join(', '),'Heart rate drop one minute after','How fast you recover. Compare only the same workout at the same power. If the drop gets smaller with each interval, fatigue is building up.');
+ const cc=avg(wk.map(l=>l.c).filter(x=>x!=null));if(cc)f(n0(cc)+' rpm','Cadence during work',cc<80?'Low. More force per stroke tires the muscles sooner. Try 85-90, where ERG also feels smoother.':'In a good range. Higher cadence shifts the load from the muscles to the heart and lungs.');
+ if(q.np){const i=q.np/q.ftp,ts=q.dur*q.np*i/q.ftp/36;f(n0(ts)+' TSS','Training load','100 equals one hour at threshold. Based on a threshold of '+q.ftp+' W'+(q.ok?'.':', which is not tested yet, so treat it as a rough guide.')+' Useful for comparing weeks.')}
+ const pr=q.sim?null:store.get('hist',[]).find(x=>x.id===q.id&&x.at<q.at);
+ if(pr){const m=x=>{const l=x.laps.filter(l=>(l.k==='work'||l.k==='base')&&l.h);return{p:avg(l.map(y=>y.p)),h:avg(l.map(y=>y.h))}},a=m(pr),b=m(q);if(a.h&&b.h){const x=(b.p/b.h)/(a.p/a.h)*100-100;f((x>0?'+':x<0?'−':'')+pl(Math.abs(x))+'%','Watts per heartbeat against your last '+q.id,'Last time '+n0(a.p)+' W at '+n0(a.h)+' bpm, now '+n0(b.p)+' W at '+n0(b.h)+'. A rise means fitness, but sleep, coffee and heat can also move it by a few percent.')}}
+ $('qF').innerHTML=F.map(x=>`<div class="f"><b>${x[0]}</b><div><h3>${x[1]}</h3><p>${x[2]}</p>${x[3]?`<button class="go" style="margin-top:10px" data-ftp="${x[3]}">Set threshold to ${x[3]} W</button>`:''}</div></div>`).join('')||'<p>Not enough data for conclusions. Come back after a full workout.</p>';
+ $('bDel').hidden=q.sim;$('bDel').textContent='Delete ride';$('bCopy').textContent='Copy summary';
+ chart($('repCv'),q.steps,q.tg,q.smp,q.ftp);scrollTo(0,0)}
+async function copy(b,t){try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch{help('Copy by hand',t)}}
+
+/* ---------- home ---------- */
+function say(t){$('msg').textContent=t}
+function help(t,b){$('dT').textContent=t;$('dB').textContent=b;$('dB').style.whiteSpace='pre-wrap';$('dlg').showModal()}
+function show(k){for(const i of['home','ride','rep'])$(i).hidden=i!==k;document.body.dataset.mode='';if(k==='home')ui()}
+function ui(){if($('home').hidden)return;
+ const on=(id,o,a,b)=>{$(id).classList.toggle('on',o);$(id).textContent=o?a:b};
+ on('bTr',T.on,'Trainer connected',T.re?'Reconnecting...':'Connect trainer');on('bHr',H.on,'HR strap connected',H.re?'Reconnecting...':'Connect HR strap');on('bSim',!!sim,'Simulator on','Simulator');
+ const st=build(sel),w=W[sel];$('pName').textContent=w.name;$('pDur').textContent=total(st)/60+' min';$('pWhy').textContent=w.why;
+ $('pFtp').textContent='Threshold '+S.ftp+' W'+(S.ok?'':', not tested yet');
+ const rdy=T.on||sim;$('bGo').disabled=!rdy;$('bGo').textContent=rdy?'Start '+sel+(sim?' on the simulator':''):'Connect a trainer first';
+ document.querySelectorAll('#list button').forEach(b=>{const s=build(b.dataset.w);b.setAttribute('aria-pressed',b.dataset.w===sel);chart(b.querySelector('canvas'),s,s.map(x=>base5(S.ftp,x)),[],S.ftp,null,true)});
+ chart($('pCv'),st,st.map(x=>base5(S.ftp,x)),[],S.ftp);
+ const h=store.get('hist',[]);$('histBox').hidden=!h.length;$('hist').innerHTML=h.map((q,i)=>`<button data-q="${i}"><span>${q.id}, ${new Date(q.at).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</span><span>${q.laps.filter(l=>l.k==='work'||l.k==='base').map(l=>n0(l.p)).join(', ')} W</span></button>`).join('');
+ const lv=store.get('live',null);$('resume').hidden=!lv;if(lv)$('resId').textContent=lv.id+' from '+new Date(lv.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});$('bRes').disabled=!T.on;$('bRes').textContent=T.on?'Resume ride':'Connect trainer to resume'}
+$('list').innerHTML=Object.entries(W).map(([k,w])=>`<button data-w="${k}"><b>${k}</b><span>${w.w} min, ${w.n>1?w.n+' × ':''}${w.d} min, ${w.c} min</span><canvas></canvas></button>`).join('');
+{const h=store.get('hist',[]);if(h.length)sel=h[0].id!=='B'?'B':['A1','A2','A3','A4'].find(k=>!h.some(q=>q.id===k&&q.done))||'A2'}
+
+const HELP={
+p:['Power now','Average of the last 3 seconds. Raw power jumps with every pedal stroke, so smoothing shows what you are really riding. Watts react at once, unlike heart rate.'],
+dev:['Against target','The horizon line is your target. The brackets are you: above the line you push more than the target, below it less. In ERG the trainer brings you back within a few seconds.\n\nThe particles follow you too: speed is cadence, density is power.'],
+left:['Interval time','Time left in the current interval, with its full length in the label. Ride time is at the top of the screen. Pausing or stopping holds both clocks.'],
+zone:['Zone and percent of threshold','Threshold (FTP) is roughly the highest power you can hold for a long effort, by convention about an hour.\n\n'+Z.map(z=>z[2]+'  '+z[0]+(z[2]==='Z6'?'%+':'-'+z[1]+'%')+'  '+z[3]).join('\n')+'\n\nThe A workouts aim for Z4, B for Z2. Z3 is tempting because it feels pleasantly hard, but it tires you more than base riding and builds threshold less than Z4.'],
+tgt:['Target','The power the trainer holds in ERG mode. Change it with −5 and +5. A change made in a work interval carries over to the next ones, and a change made in recovery carries over to the remaining easy blocks.'],
+avg:['Interval average','Average power since this interval began. In ERG it stays close to target because the trainer holds it. What that power costs you is more interesting: heart rate, cadence and effort.'],
+hr:['Heart rate','What the power costs your body. It lags by 1-3 minutes, so don\'t steer short intervals by it. See whether it levels off late in the interval or keeps climbing.\n\nThe red scale on the right edge runs from 80 to 185 bpm.'],
+cad:['Cadence','Crank turns per minute. Power is force times cadence: 160 W at 90 rpm needs a lighter push than at 70. Below about 60, ERG gets very heavy.\n\nThe scale on the left edge shows it, with 85-95 rpm in amber.'],
+avgAll:['Ride average','Average of the whole ride, warm-up and recovery included. For interval workouts it says little, so compare interval averages instead.'],
+hrAvg:['Interval average heart rate','Compare it between intervals and weeks at the same power. A lower heart rate at the same watts is one of the clearest signs of fitness.'],
+kj:['Work','Energy put into the pedals. Your body uses about four times more, which is why the kJ figure is roughly equal to the kcal you burn.'],
+km:['Distance','Reported by the trainer from its flywheel. On a single gear in ERG it mostly depends on cadence, so don\'t treat it as a result.']};
+
+$('bTr').onclick=()=>T.on||pair(T,openTr,{filters:[{services:[0x1826]},{namePrefix:'SUITO'},{namePrefix:'Suito'}],optionalServices:[0x1826,0x1818]},'Trainer');
+$('bHr').onclick=()=>H.on||pair(H,openHr,{filters:[{services:[0x180D]}]},'HR strap');
+$('bSim').onclick=()=>{if(sim)sim=null;else if(T.on)return say('The trainer is connected, so the simulator is off.');else{sim={t:50,p:0,c:0,h:82,load:0,n:0,x:1,coast:false};T.min=40;T.max=600}say(sim?'The simulator pedals for you. You can speed up time during the ride.':'');ui()};
+$('bGo').onclick=start;$('bRes').onclick=()=>{const l=store.get('live');sim=null;l.pause='idle';l.sim=false;begin(l)};$('bDrop').onclick=()=>{store.del('live');ui()};
+$('list').onclick=e=>{const b=e.target.closest('button');if(b){sel=b.dataset.w;ui();$('pick').scrollIntoView({block:'nearest'})}};
+$('hist').onclick=e=>{const b=e.target.closest('button');if(b)report(store.get('hist',[])[+b.dataset.q])};
+$('bM').onclick=()=>bump(-5);$('bU').onclick=()=>bump(5);
+$('bP').onclick=()=>{if(R.pause==='user'){R.pause='idle';R.fresh=false;moving=0}else halt('user');render()};
+$('bN').onclick=()=>{if(R.pause==='user')return finish();R.skip[R.i]=1;next();if(R)render()};
+$('rpe').onclick=e=>{const b=e.target.closest('button');if(b){R.rpe[R.i-1]=+b.dataset.r;render()}};
+$('simbar').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.x)sim.x=+b.dataset.x;else sim.coast=!sim.coast;render()};
+$('ride').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b)help(...HELP[b.dataset.h])});
+$('bDlg').onclick=()=>$('dlg').close();$('bHome').onclick=()=>show('home');
+$('qF').onclick=e=>{const b=e.target.closest('[data-ftp]');if(b){S.ftp=+b.dataset.ftp;S.ok=true;store.set('set',S);b.textContent='Threshold set';b.disabled=true}};
+$('bCopy').onclick=e=>{const q=Q;copy(e.target,q.id+', '+new Date(q.at).toLocaleDateString('en-GB')+(q.sim?' (simulated)':'')+', FTP '+q.ftp+' W\n'+q.laps.map(l=>KN[l.k]+(l.k==='work'?' '+l.n:'')+(l.full?'':' (partial)')+': '+mmss(l.d)+', target '+n0(l.t)+' W, avg '+n0(l.p)+' W, HR '+n0(l.h)+', cadence '+n0(l.c)+(l.rpe?', effort '+l.rpe+'/10':'')+(l.dr?', drift '+pl(l.dr.pct)+'%':'')+(l.rec!=null?', HR drop after 1 min '+n0(l.rec):'')).join('\n'))};
+$('bDel').onclick=e=>{if(e.target.textContent==='Delete ride'){e.target.textContent='Really delete?';return}store.set('hist',store.get('hist',[]).filter(x=>x.at!==Q.at));show('home')};
+const SF={sFtp:'ftp',sWork:'work',sA1:'a1',sBase:'base',sEasy:'easy',sMax:'max'},SB={sOk:'ok',sSnd:'snd',sFx:'fx'};
+$('bSet').onclick=()=>{for(const k in SF)$(k).value=S[SF[k]]??'';for(const k in SB)$(k).checked=S[SB[k]];$('set').showModal()};
+$('bSetX').onclick=()=>{for(const k in SF){const e=$(k);if(!e.reportValidity())return;if(e.value)S[SF[k]]=+e.value;else if(k==='sMax')S.max=null}for(const k in SB)S[SB[k]]=$(k).checked;store.set('set',S);$('set').close();ui()};
+$('bLog').onclick=e=>copy(e.target,logs.join('\n'));
+const redraw=()=>{if(R)render();else if(!$('rep').hidden&&Q)chart($('repCv'),Q.steps,Q.tg,Q.smp,Q.ftp);else ui()};
+addEventListener('resize',redraw);document.fonts?.load('14px "Share Tech Mono"').then(redraw,()=>{});
+
+/* dust, fibres and vertical streaks for the glass, drawn once */
+{const c=document.createElement('canvas'),n=600;c.width=c.height=n;const g=c.getContext('2d'),r=Math.random;
+ for(let i=0;i<9000;i++){g.fillStyle=r()<.6?`rgba(0,0,0,${r()*.35})`:`rgba(190,255,248,${r()*.13})`;g.fillRect(r()*n,r()*n,1+r()*1.3,1+r()*1.3)}
+ for(let i=0;i<34;i++){const x=r()*n,y=r()*n,l=60+r()*260,d=g.createLinearGradient(0,y,0,y+l);d.addColorStop(0,'rgba(120,240,230,0)');d.addColorStop(.6,`rgba(120,240,230,${.05+r()*.12})`);d.addColorStop(1,'rgba(120,240,230,0)');g.fillStyle=d;g.fillRect(x,y,1,l)}
+ for(let i=0;i<16;i++){let x=r()*n,y=r()*n;g.strokeStyle=`rgba(0,0,0,${.25+r()*.35})`;g.lineWidth=.5+r();g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+r()*40-20,y+r()*40-20,x+r()*90-45,y+r()*60-30);g.stroke()}
+ document.documentElement.style.setProperty('--tex',`url(${c.toDataURL()})`)}
+
+log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
+setInterval(pump,250);ui();
+</script>
+</body>
+</html>
