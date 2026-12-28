@@ -77,7 +77,7 @@ dialog>*+*{margin-top:12px}
 @media(max-height:560px){#home #pick{min-height:120px}#home{gap:7px;padding-block:14px}#pWhy,#list canvas{display:none}#home button{min-height:42px}}
 </style>
 <main id="home">
-  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.4</small></h1>
+  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.5</small></h1>
     <button class="hrw" data-h="hr" hidden><b></b><small>bpm
 --</small></button>
     <div class="row"><button id="bFull">Full screen</button><button id="bRides">Rides</button><button id="bSet">Settings</button></div></div>
@@ -207,7 +207,7 @@ dialog>*+*{margin-top:12px}
   <canvas id="repCv"></canvas>
   <div id="qTab"></div>
   <section><h2 style="margin-bottom:12px">What to look at</h2><div id="qF"></div></section>
-  <div class="row"><button class="go" id="bCopy">Copy summary</button><button id="bDel">Delete ride</button></div>
+  <div class="row"><button class="go" id="bCopy">Copy summary</button><button id="bFit">Export .FIT</button><button id="bDel">Delete ride</button></div>
 </main>
 
 <dialog id="dlg"><h2 id="dT"></h2><p id="dB"></p><button class="go" id="bDlg">Close</button></dialog>
@@ -351,7 +351,7 @@ function second(live){const now=Date.now(),ok=(t,x=5000)=>live&&now-t<x;
  stopped=still?stopped+1:0;moving=go?moving+1:0;
  if(!sim&&!T.on){if(!R.pause)halt('lost')}
  else if(!R.pause&&stopped>=4)halt('idle');
- else if((R.pause==='idle'||R.pause==='lost')&&moving>=2){R.pause=null;R.fresh=false;R.ramp=10}
+ else if((R.pause==='idle'||R.pause==='lost')&&moving>=2){R.pause=null;R.fresh=false;R.ramp=10;(R.an??=[]).push([R.smp.length,now])}
  if(R.pause)return;
  let w=tgt();if(R.ramp>0){w=Math.round(w*(1-R.ramp*.05));R.ramp--}setW(w);
  R.smp.push([R.i,R.t,p,h,c,v]);R.tg[R.i]=tgt();R.t++;
@@ -374,7 +374,7 @@ function np(smp){const p=smp.map(x=>x[2]??0);if(p.length<600)return null;let s=0
 function finish(){const r=R;R=null;setW(50);store.del('live');try{wl?.release()}catch{}
  if(r.smp.length<30){show('home');say('The ride was under 30 seconds, so it was not saved.');return}
  const laps=r.steps.map((s,i)=>{const a=lapS(r.smp,i);return{k:s.k,n:s.n,d:a.length,full:a.length>=s.d,t:r.tg[i]??null,p:avg(col(a,2)),h:avg(col(a,3)),c:avg(col(a,4)),rpe:r.rpe[i]??null,dr:hard(s)?drift(a):null,rec:hard(s)?recov(r.smp,i):null}}).map((l,i)=>({...l,i})).filter(l=>l.d);
- const q={id:r.id,at:r.at,ftp:r.ftp,ok:r.ok,sim:r.sim,steps:r.steps,tg:r.steps.map((s,i)=>r.tg[i]??base5(r.ftp,s)),laps,dur:r.smp.length,p:avg(col(r.smp,2)),h:avg(col(r.smp,3)),np:np(r.smp),kj:col(r.smp,2).reduce((a,b)=>a+b,0)/1000,smp:r.smp.filter((_,i)=>i%5===0).map(x=>x.map(v=>v==null?null:Math.round(v)))};
+ const q={id:r.id,at:r.at,ftp:r.ftp,ok:r.ok,sim:r.sim,steps:r.steps,tg:r.steps.map((s,i)=>r.tg[i]??base5(r.ftp,s)),laps,dur:r.smp.length,p:avg(col(r.smp,2)),h:avg(col(r.smp,3)),np:np(r.smp),kj:col(r.smp,2).reduce((a,b)=>a+b,0)/1000,an:r.an,smp:r.smp.filter((_,i)=>i%2===0).map(x=>x.map((v,k)=>v==null?null:k===5?Math.round(v*10)/10:Math.round(v)))};
  q.done=r.i>=r.steps.length&&laps.every(l=>l.full);
  if(!q.sim){const h=store.get('hist',[]);h.unshift(q);while(!store.set('hist',h)&&h.length>1)h.pop()}
  report(q)}
@@ -494,8 +494,8 @@ function chart(cv,st,tg,smp,ftp,now,mini){const q=size(cv);if(!q)return;const[g,
  g.fillStyle='#a9d9d3';g.fillText('FTP '+ftp+' W',2,Y(ftp)-5);
  const HY=v=>h-4-(Math.min(195,Math.max(60,v))-60)/135*(h-24);
  const line=(k,f,c,lw,sm)=>{g.strokeStyle=c;g.lineWidth=lw;g.beginPath();let up=true,b=[],lx=0,ly=0;for(const s of smp){if(s[k]==null){up=true;b=[];continue}b.push(s[k]);if(b.length>sm)b.shift();lx=X(off[s[0]]+s[1]);ly=f(avg(b));up?g.moveTo(lx,ly):g.lineTo(lx,ly);up=false}g.stroke();return[lx,ly]};
- const dense=smp.length>1&&smp[1][1]-smp[0][1]===1;
- line(2,Y,'rgba(226,255,250,.85)',1.1,dense?5:1);g.shadowColor='#ff3a28';g.shadowBlur=8;const e=line(3,HY,'#ff5a48',1.8,1);g.shadowBlur=0;
+ const gap=smp.length>1?smp[1][1]-smp[0][1]:9,sm=gap===1?5:gap===2?3:1;
+ line(2,Y,'rgba(226,255,250,.85)',1.1,sm);g.shadowColor='#ff3a28';g.shadowBlur=8;const e=line(3,HY,'#ff5a48',1.8,1);g.shadowBlur=0;
  if(col(smp.slice(-20),3).length){g.fillStyle='#ff8272';g.fillText('HR',Math.min(w-20,e[0]+6),Math.max(12,e[1]-7))}
  if(now!=null){g.fillStyle='#e2fffa';g.fillRect(X(now)-.75,0,1.5,h)}}
 
@@ -517,8 +517,38 @@ function report(q){Q=q;show('rep');const wk=q.laps.filter(l=>l.k==='work'||l.k==
  const pr=q.sim?null:store.get('hist',[]).find(x=>x.id===q.id&&x.at<q.at);
  if(pr){const m=x=>{const l=x.laps.filter(l=>(l.k==='work'||l.k==='base')&&l.h);return{p:avg(l.map(y=>y.p)),h:avg(l.map(y=>y.h))}},a=m(pr),b=m(q);if(a.h&&b.h){const x=(b.p/b.h)/(a.p/a.h)*100-100;f((x>0?'+':x<0?'−':'')+pl(Math.abs(x))+'%','Watts per heartbeat against your last '+q.id,'Last time '+n0(a.p)+' W at '+n0(a.h)+' bpm, now '+n0(b.p)+' W at '+n0(b.h)+'. A rise means fitness, but sleep, coffee and heat can also move it by a few percent.')}}
  $('qF').innerHTML=F.map(x=>`<div class="f"><b>${x[0]}</b><div><h3>${x[1]}</h3><p>${x[2]}</p>${x[3]?`<button class="go" style="margin-top:10px" data-ftp="${x[3]}">Set threshold to ${x[3]} W</button>`:''}</div></div>`).join('')||'<p>Not enough data for conclusions. Come back after a full workout.</p>';
- $('bDel').hidden=q.sim;$('bDel').textContent='Delete ride';$('bCopy').textContent='Copy summary';
+ $('bDel').hidden=$('bFit').hidden=q.sim;$('bFit').textContent='Export .FIT';$('bDel').textContent='Delete ride';$('bCopy').textContent='Copy summary';
  chart($('repCv'),q.steps,q.tg,q.smp,q.ftp);scrollTo(0,0)}
+/* ---------- .FIT activity file ---------- */
+function fitFile(q){
+ const out=[],E0=631065600,u=(v,n)=>{for(let i=0;i<n;i++)out.push(Math.floor(v/2**(8*i))&255)};
+ /* type: [size, base type, invalid] */
+ const TY={e:[1,0,255],b:[1,2,255],w:[2,0x84,65535],d:[4,0x86,4294967295],z:[4,0x8C,0]},defs={};let nd=0;
+ const msg=(num,f)=>{const key=num+':'+f.map(x=>x[0]).join();if(!(key in defs)){defs[key]=nd;out.push(64|nd,0,0);u(num,2);out.push(f.length);for(const[id,t]of f)out.push(id,TY[t][0],TY[t][1]);nd++}
+  out.push(defs[key]);for(const[,t,v]of f){const[n,,inv]=TY[t];u(v==null||!isFinite(v)?inv:Math.max(0,Math.min(inv-1,Math.round(v))),n)}};
+ const gap=q.smp.length>1?q.smp[1][1]-q.smp[0][1]:1,an=q.an?.length?q.an:[[0,q.at]],T=x=>Math.floor(x/1000)-E0;
+ /* second of riding -> clock time, so pauses keep their real length */
+ const clk=sec=>{let a=an[0];for(const x of an)if(x[0]<=sec)a=x;return a[1]+(sec-a[0])*1000};
+ const n=q.smp.length,end=clk(Math.max(0,q.dur-1))+1000,t0=clk(0),mx=(a,k)=>{const c=col(a,k);return c.length?Math.max(...c):null};
+ msg(0,[[0,'e',4],[1,'w',255],[2,'w',1],[3,'z',Math.floor(q.at/1000)],[4,'d',T(t0)]]);
+ const ev=(t,k)=>msg(21,[[253,'d',T(t)],[0,'e',0],[1,'e',k]]);
+ ev(t0,0);let dist=0,ai=1;const dAt=[];
+ q.smp.forEach((x,k)=>{const sec=k*gap;while(ai<an.length&&an[ai][0]<=sec){if(an[ai][0]>0){ev(clk(an[ai][0]-1)+1000,4);ev(an[ai][1],0)}ai++}
+  dAt.push(dist);dist+=(x[5]||0)/3.6*Math.min(gap,q.dur-sec);
+  msg(20,[[253,'d',T(clk(sec))],[7,'w',x[2]],[3,'b',x[3]],[4,'b',x[4]],[6,'w',x[5]==null?null:x[5]/3.6*1000],[5,'d',dist*100]])});
+ ev(end,4);
+ let sec=0;q.laps.forEach((l,k)=>{const a=clk(sec),z=clk(sec+l.d-1)+1000,sm=q.smp.filter(x=>x[0]===l.i),i0=Math.min(n-1,Math.ceil(sec/gap)),i1=Math.ceil((sec+l.d)/gap),d=(i1<n?dAt[i1]:dist)-dAt[i0];
+  msg(19,[[254,'w',k],[253,'d',T(z)],[0,'e',9],[1,'e',1],[2,'d',T(a)],[7,'d',z-a],[8,'d',l.d*1000],[9,'d',d*100],[15,'b',l.h],[16,'b',mx(sm,3)],[17,'b',l.c],[19,'w',l.p],[20,'w',mx(sm,2)],[23,'e',{warm:2,rest:1,cool:3}[l.k]??0],[24,'e',0],[25,'e',2],[41,'d',l.p==null?null:l.p*l.d]]);sec+=l.d});
+ const cad=avg(col(q.smp,4)),IF=q.ok&&q.np?q.np/q.ftp:null;
+ msg(18,[[254,'w',0],[253,'d',T(end)],[0,'e',8],[1,'e',1],[2,'d',T(t0)],[5,'e',2],[6,'e',6],[7,'d',end-t0],[8,'d',q.dur*1000],[9,'d',dist*100],[14,'w',dist/q.dur*1000],[16,'b',q.h],[17,'b',mx(q.smp,3)],[18,'b',cad],[19,'b',mx(q.smp,4)],[20,'w',q.p],[21,'w',mx(q.smp,2)],[25,'w',0],[26,'w',q.laps.length],[28,'e',0],[34,'w',q.np],[35,'w',IF?q.dur*IF*IF/36*10:null],[36,'w',IF?IF*1000:null],[45,'w',q.ok?q.ftp:null],[48,'d',q.kj*1000]]);
+ msg(34,[[253,'d',T(end)],[0,'d',q.dur*1000],[1,'w',1],[2,'e',0],[3,'e',26],[4,'e',1],[5,'d',T(end)-new Date(end).getTimezoneOffset()*60]]);
+ const TB=[0,0xCC01,0xD801,0x1400,0xF001,0x3C00,0x2800,0xE401,0xA001,0x6C00,0x7800,0xB401,0x5000,0x9C01,0x8801,0x4400];
+ const crc=a=>{let c=0;for(const b of a){let t=TB[c&15];c=c>>4&0xFFF;c=c^t^TB[b&15];t=TB[c&15];c=c>>4&0xFFF;c=c^t^TB[b>>4]}return c};
+ const L=out.length,hd=[14,0x20,0x54,0x08,L&255,L>>8&255,L>>16&255,L>>>24,46,70,73,84],hc=crc(hd),all=[...hd,hc&255,hc>>8,...out],c=crc(all);
+ return new Uint8Array([...all,c&255,c>>8])}
+function saveFit(b){if(self!==top){b.textContent='Not available in the Claude preview';return}
+ const d=new Date(Q.at),p=x=>String(x).padStart(2,'0'),a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([fitFile(Q)],{type:'application/octet-stream'}));a.download=`baseline-${Q.id}-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.fit`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);b.textContent='File saved to Downloads'}
 async function copy(b,t){try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch{help('Copy by hand',t)}}
 
 /* ---------- home ---------- */
@@ -572,6 +602,7 @@ for(const i of['ride','home'])$(i).addEventListener('click',e=>{const b=e.target
 $('bDlg').onclick=()=>$('dlg').close();$('bHome').onclick=()=>show('home');
 $('qF').onclick=e=>{const b=e.target.closest('[data-ftp]');if(b){S.ftp=+b.dataset.ftp;S.ok=true;store.set('set',S);b.textContent='Threshold set';b.disabled=true}};
 $('bCopy').onclick=e=>{const q=Q;copy(e.target,q.id+', '+new Date(q.at).toLocaleDateString('en-GB')+(q.sim?' (simulated)':'')+', FTP '+q.ftp+' W\n'+q.laps.map(l=>KN[l.k]+(l.k==='work'?' '+l.n:'')+(l.full?'':' (partial)')+': '+mmss(l.d)+', target '+n0(l.t)+' W, avg '+n0(l.p)+' W, HR '+n0(l.h)+', cadence '+n0(l.c)+(l.rpe?', effort '+l.rpe+'/10':'')+(l.dr?', drift '+pl(l.dr.pct)+'%':'')+(l.rec!=null?', HR drop after 1 min '+n0(l.rec):'')).join('\n'))};
+$('bFit').onclick=e=>{try{saveFit(e.target)}catch(x){log('fit: '+x.message);e.target.textContent='Export failed, see the log in Settings'}};
 $('bDel').onclick=e=>{if(e.target.textContent==='Delete ride'){e.target.textContent='Really delete?';return}store.set('hist',store.get('hist',[]).filter(x=>x.at!==Q.at));show('home')};
 const SF={sFtp:'ftp',sWork:'work',sA1:'a1',sBase:'base',sEasy:'easy',sMax:'max'},SB={sOk:'ok',sSnd:'snd',sFx:'fx'};
 $('bSet').onclick=()=>{for(const k in SF)$(k).value=S[SF[k]]??'';for(const k in SB)$(k).checked=S[SB[k]];$('set').showModal()};
@@ -587,7 +618,7 @@ addEventListener('resize',redraw);document.fonts?.load('14px "Share Tech Mono"')
  for(let i=0;i<16;i++){let x=r()*n,y=r()*n;g.strokeStyle=`rgba(0,0,0,${.25+r()*.35})`;g.lineWidth=.5+r();g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+r()*40-20,y+r()*40-20,x+r()*90-45,y+r()*60-30);g.stroke()}
  document.documentElement.style.setProperty('--tex',`url(${c.toDataURL()})`)}
 
-log('Baseline 1.4');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
+log('Baseline 1.5');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
 setInterval(pump,250);ui();
 </script>
 </body>
