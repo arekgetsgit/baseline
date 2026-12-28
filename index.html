@@ -50,9 +50,8 @@ dialog>*+*{margin-top:12px}
 <div id="glass"></div>
 
 <style>
-/* heart widget: vectorscope and waveform, beating at your rate, coloured by heart rate zone */
+/* heart rate readout, coloured by heart rate zone */
 .hrw{display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;min-height:52px;color:var(--hr,var(--red))}
-.hrw canvas{width:170px;height:52px;flex:none}
 .hrw b{font-size:40px;line-height:1;font-weight:400;min-width:1.65em;text-align:right;text-shadow:0 0 14px currentColor}
 .hrw small{font-size:13px;line-height:1.25;color:var(--dim);white-space:pre;text-align:left}
 #home{height:100dvh;max-width:1200px;margin:auto;padding:20px 24px;display:flex;flex-direction:column;gap:10px;overflow:auto}
@@ -61,6 +60,7 @@ dialog>*+*{margin-top:12px}
 #home #pick{flex:1 1 0;min-height:170px;display:grid;grid-template-rows:auto minmax(60px,1fr) auto auto;gap:8px}
 #pick>div:nth-child(2){position:relative}
 #pCv{position:absolute;inset:0;height:100%}
+#bGo{width:100%;min-height:60px;font-size:20px;text-align:center}
 #list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 #list button{display:grid;gap:2px;padding:6px 8px;border-radius:4px;min-height:0}
 #list button[aria-pressed=true]{background:linear-gradient(#ffbf4a4d,transparent);border-color:var(--amb);border-top-width:3px;padding-top:4px}
@@ -71,14 +71,14 @@ dialog>*+*{margin-top:12px}
 .st::before{content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border:1px solid currentColor}
 .st.on::before{background:var(--amb);border-color:var(--amb);box-shadow:0 0 8px var(--amb)}
 .note{border:1px solid var(--amb);border-radius:4px;padding:8px 12px}
-@media(max-width:560px){#home{padding:18px 16px}.hrw canvas{width:120px}.hrw b{font-size:32px}#list canvas{display:none}}
-@media(max-width:560px){#home h1{font-size:28px}#ride .hrw canvas{width:96px}#ride .hrw{gap:5px}}
+@media(max-width:560px){#home{padding:18px 16px}.hrw b{font-size:32px}#list canvas{display:none}}
+@media(max-width:560px){#home h1{font-size:28px}#ride .hrw{gap:5px}}
 @media(max-width:560px) and (max-height:700px){#home{gap:7px}#home #pick{min-height:130px}#pWhy{display:none}}
 @media(max-height:560px){#home #pick{min-height:120px}#home{gap:7px;padding-block:14px}#pWhy,#list canvas{display:none}#home button{min-height:42px}}
 </style>
 <main id="home">
-  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.2</small></h1>
-    <button class="hrw" data-h="hr" hidden><canvas></canvas><b></b><small>bpm
+  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.3</small></h1>
+    <button class="hrw" data-h="hr" hidden><b></b><small>bpm
 --</small></button>
     <div class="row"><button id="bFull">Full screen</button><button id="bRides">Rides</button><button id="bSet">Settings</button></div></div>
   <div id="resume" class="note row sp" hidden><span>Unfinished ride: <span id="resId"></span></span><div class="row"><button class="go" id="bRes">Resume ride</button><button id="bDrop">Discard</button></div></div>
@@ -86,10 +86,10 @@ dialog>*+*{margin-top:12px}
   <p class="dim" role="status"><span id="msg">Connect the trainer and HR strap, or turn on the simulator.</span> <span id="live" style="color:var(--amb)" hidden></span></p>
   <section id="list" aria-label="Workouts"></section>
   <section id="pick">
-    <div class="row sp"><h2 id="pName"></h2><span id="pDur"></span></div>
+    <div class="row sp"><h2 id="pName"></h2><span><span id="pDur"></span><span class="dim" id="pFtp"></span></span></div>
     <div><canvas id="pCv"></canvas></div>
     <p id="pWhy"></p>
-    <div class="row"><button class="go" id="bGo"></button><span class="dim" id="pFtp"></span></div>
+    <button class="go" id="bGo"></button>
   </section>
 </main>
 <dialog id="rides"><h2>Saved rides</h2><div id="hist"></div><button class="go" id="bRidesX">Close</button></dialog>
@@ -158,7 +158,7 @@ dialog>*+*{margin-top:12px}
   <div id="main">
   <div>
     <div class="row sp" style="gap:2px 14px;font-size:16px;flex-wrap:nowrap"><div><div id="rStep" class="glow"></div><div id="rTot" class="dim" style="font-size:14px"></div></div>
-      <button class="hrw" data-h="hr"><canvas></canvas><b></b><small>bpm
+      <button class="hrw" data-h="hr"><b></b><small>bpm
 --</small></button></div>
     <div id="simbar" class="row" style="margin-top:6px"><span class="lb">Simulator</span><button data-x="1">1x</button><button data-x="10">10x</button><button data-x="60">60x</button><button id="bCoast">Stop pedalling</button></div>
   </div>
@@ -308,16 +308,14 @@ async function openTr(){T.ch=[];const s=await T.dev.gatt.connect();const f=await
  const r=await cmd(0);if(r>1)throw Error('the trainer refused control. Close other apps that use it');
  await cmd(7);T.on=true;T.last=null;log('trainer connected: '+(T.dev.name||'no name'));setW(T.want??50)}
 async function openHr(){H.ch=[];const s=await H.dev.gatt.connect(),f=await s.getPrimaryService(0x180D),c=await f.getCharacteristic(0x2A37);H.ch.push(s,f);
- await sub(H,c,e=>{const v=e.target.value,f=v.getUint8(0);let o=2;D.hr=f&1?v.getUint16(1,true):v.getUint8(1);if(f&1)o++;if(f&8)o+=2;
-  if(f&16)for(;o+1<v.byteLength;o+=2){const x=v.getUint16(o,true)/1.024;if(x>250&&x<2000)HB.rr.push(x)}while(HB.rr.length>4)HB.rr.shift();
-  if(!D.hr)D.hr=null;D.th=Date.now();pump()},'heart');
+ await sub(H,c,e=>{const v=e.target.value;D.hr=(v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1))||null;D.th=Date.now();pump()},'heart');
  H.at=Date.now();H.on=true;log('strap connected: '+(H.dev.name||'no name'))}
 async function retry(X,open,nm){if(X.re)return;X.re=true;for(let i=0;i<60&&!X.on;i++){await wait(Math.min(1000+i*500,5000));try{await open();say(nm+' reconnected.')}catch(e){log(nm+': retrying, '+e.message)}ui()}X.re=false}
 /* connected but silent for 8 s: reconnect, at most twice in a row */
-setInterval(()=>{if(sim&&!R){D.hr=Math.round(sim.h);D.th=Date.now()}for(const[X,nm]of[[T,'Trainer'],[H,'HR strap']])if(X.on&&Date.now()-Math.max(X.at||0,X.seen||0)>8000&&(X.tries||0)<2){X.tries=(X.tries||0)+1;log(nm+' is connected but silent, reconnecting');X.dev.gatt.disconnect()}live()},1000);
+setInterval(()=>{heart();if(sim&&!R){D.hr=Math.round(sim.h);D.th=Date.now()}for(const[X,nm]of[[T,'Trainer'],[H,'HR strap']])if(X.on&&Date.now()-Math.max(X.at||0,X.seen||0)>8000&&(X.tries||0)<2){X.tries=(X.tries||0)+1;log(nm+' is connected but silent, reconnecting');X.dev.gatt.disconnect()}live()},1000);
 const fresh=X=>X.on&&Date.now()-(X.seen||0)<5000;
 function live(){const e=$('live');e.hidden=!(T.on||H.on);$('msg').hidden=!e.hidden&&/connected\.$/.test($('msg').textContent);if(e.hidden||$('home').hidden)return;
- e.textContent=[T.on&&'Trainer: '+(fresh(T)?n0(D.p)+' W, '+n0(D.cad)+' rpm':'waiting for data'),H.on&&!fresh(H)&&'HR strap: waiting for data'].filter(Boolean).join(', ')}
+ e.textContent=[T.on&&'Trainer: '+(fresh(T)?n0(D.p)+' W, '+n0(D.cad)+' rpm. Light 50 W until you press Start, then ERG holds each target':'waiting for data'),H.on&&!fresh(H)&&'HR strap: waiting for data'].filter(Boolean).join(', ')}
 async function pair(X,open,opt,nm){
  if(!navigator.bluetooth){say('This browser has no Bluetooth support. Open the page in Chrome on Android, Windows or Mac. The simulator works everywhere.');return}
  try{say('Pick your device from the list.');const d=await navigator.bluetooth.requestDevice(opt);
@@ -465,36 +463,16 @@ function clock(whole){const s=R.steps[R.i],f=whole?0:Math.min(.999,Math.max(0,ac
  v.firstChild.data=Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');v.lastChild.textContent='.'+String(ms%1000).padStart(3,'0');
  const c=$('track').children,L=ms/1000/s.d*c.length;for(let i=0;i<c.length;i++){const w=Math.max(0,Math.min(1,L-(c.length-1-i)))*100,b=c[i].firstChild;if(b.w!==w){b.w=w;b.style.width=w+'%'}}}
 
-/* heart: beats are timed by the strap's RR intervals when it sends them, otherwise by bpm. The trace shape is drawn, not measured. */
-const HB={rr:[],at:0,next:0,len:800,y:[],x:0,last:0};
 /* zones as a share of maximum heart rate; 176 stands in until a real maximum is set */
 const HZ=[[60,'Z1','#5fd8ff'],[70,'Z2','#6fe0a0'],[80,'Z3','#e8e85a'],[90,'Z4','#ffb03a'],[999,'Z5','#ff4a38']];
 const hzone=h=>HZ.find(z=>h/(S.max||176)*100<z[0]);
 const hrNow=()=>Date.now()-D.th<8000?D.hr:null;
-const bump1=(t,c,w,h)=>h*Math.exp(-(((t-c)/w)**2));
-function wave(t){return bump1(t,.05,.022,.13)+bump1(t,.105,.014,-.16)+bump1(t,.145,.019,1)+bump1(t,.19,.017,-.32)+bump1(t,.33,.045,.24)}
-function heart(now){const box=$('ride').hidden?$('home'):$('ride');if(box.hidden)return;const el=box.querySelector('.hrw'),h=hrNow();
+function heart(){const box=$('ride').hidden?$('home'):$('ride');if(box.hidden)return;const el=box.querySelector('.hrw'),h=hrNow();
  if(box.id==='home')el.hidden=!(H.on||sim);if(el.hidden)return;const tx=h==null?'--':String(Math.round(h)),b=el.querySelector('b');if(b.textContent!==tx)b.textContent=tx;
- const z=h==null?null:hzone(h),c=z?z[2]:'#8cc6c0',zt='bpm\n'+(z?(S.max?'':'~')+z[1]:'--'),sm=el.querySelector('small');if(sm.textContent!==zt){sm.textContent=zt;document.documentElement.style.setProperty('--hr',c)}
- if(calm.matches)return;const q=size(el.querySelector('canvas'));if(!q)return;const[g,w,H2]=q,D2=H2,tw=w-D2-8,P=2;
- if(h&&now>=HB.next){if(now-HB.next>1500){HB.rr.length=0;HB.at=now}else HB.at=HB.next;HB.len=(!sim&&HB.rr.shift())||60000/h;HB.next=HB.at+HB.len}
- const since=(now-HB.at)/1000,k=Math.min(1,HB.len/620),dt=Math.min(.2,(now-HB.last)/1000);HB.last=now;
- const px=(x,y,a)=>{g.globalAlpha=a;g.fillRect(Math.round(x/P)*P,Math.round(y/P)*P,P,P)};
- /* vectorscope: graticule plus a figure that swells on the beat, drawn on a coarse pixel grid */
- const cx=D2/2,cy=D2/2,rad=D2/2-3,pul=h?Math.exp(-(((since/k-.15)/.075)**2))+.3*Math.exp(-(((since/k-.33)/.08)**2)):0;
- g.fillStyle='#8cc6c0';for(let i=0;i<48;i++){const a=i/48*Math.PI*2;px(cx+Math.cos(a)*rad,cy+Math.sin(a)*rad,i%12?.4:.9)}
- for(let i=-rad;i<=rad;i+=6){px(cx+i,cy,.3);px(cx,cy+i,.3)}
- g.fillStyle=c;const A=rad*(.26+.68*Math.min(1,pul)),ph=now/1900;
- for(let i=0;i<150;i++){const a=i/150*Math.PI*2;px(cx+Math.sin(3*a+ph)*A,cy+Math.sin(2*a)*A,h?.55+.45*Math.min(1,pul):.35)}
- /* waveform: sweep with a fading tail over a dotted grid */
- const x0=D2+8,n=Math.max(8,Math.floor(tw/P)),st=Math.max(1,Math.round(dt*36)),Y=v=>H2*.68-v*H2*.56;
- for(let i=1;i<=st;i++){HB.x=(HB.x+1)%n;let m=0;if(h)for(let u=0;u<5;u++){const v=wave((since-dt*(1-(i-u/5)/st))/k);if(Math.abs(v)>Math.abs(m))m=v}HB.y[HB.x]=m}
- g.fillStyle='#8cc6c0';for(let y=2;y<H2;y+=12)for(let x=0;x<tw;x+=8)px(x0+x,y,.22);
- g.fillStyle=c;for(let j=0;j<n-5;j++){const i=(HB.x-j+n)%n,a=Y(HB.y[i]||0),b=Y(HB.y[(i-1+n)%n]||0),lo=Math.min(a,b),hi=Math.max(a,b),al=Math.max(.12,1-j/n*.95);if(i===0){px(x0,a,al);continue}for(let y=lo;y<=hi+.1;y+=P)px(x0+i*P,y,al)}
- g.fillStyle='#fff';px(x0+HB.x*P,Y(HB.y[HB.x]||0),1);g.globalAlpha=1}
+ const z=h==null?null:hzone(h),c=z?z[2]:'#8cc6c0',zt='bpm\n'+(z?(S.max?'':'~')+z[1]:'--'),sm=el.querySelector('small');if(sm.textContent!==zt){sm.textContent=zt;document.documentElement.style.setProperty('--hr',c)}}
 let fl=0;function loop(t){requestAnimationFrame(loop);if(document.hidden)return;
  if(R&&!R.pause&&!$('ride').hidden&&!calm.matches){pump();if(R&&!R.pause)clock()}
- if(t-fl<33)return;const dt=Math.min(.1,(t-fl)/1000);fl=t;heart(Date.now());if(R&&fxOn())field(dt)}
+ if(t-fl<33)return;const dt=Math.min(.1,(t-fl)/1000);fl=t;if(R&&fxOn())field(dt)}
 requestAnimationFrame(loop);
 
 /* ---------- chart: glowing caps are targets, thin line is your power, red is heart rate ---------- */
@@ -551,7 +529,7 @@ function ui(){if($('home').hidden)return;
  const on=(id,o,a,b)=>{$(id).classList.toggle('on',o);$(id).textContent=o?a:b};
  on('bTr',T.on,'Trainer',T.re?'Reconnecting':'Trainer');on('bHr',H.on,'HR strap',H.re?'Reconnecting':'HR strap');on('bSim',!!sim,'Simulator','Simulator');
  const st=build(sel),w=W[sel];$('pName').textContent=w.name;$('pDur').textContent=total(st)/60+' min';$('pWhy').textContent=w.why;
- $('pFtp').textContent='Threshold '+S.ftp+' W'+(S.ok?'':', not tested yet');
+ $('pFtp').textContent=', threshold '+S.ftp+' W'+(S.ok?'':', not tested yet');
  const rdy=T.on||sim;$('bGo').disabled=!rdy;$('bGo').textContent=rdy?'Start '+sel+(sim?' on the simulator':''):'Connect a trainer first';
  document.querySelectorAll('#list button').forEach(b=>{const s=build(b.dataset.w);b.setAttribute('aria-pressed',b.dataset.w===sel);chart(b.querySelector('canvas'),s,s.map(x=>base5(S.ftp,x)),[],S.ftp,null,true)});
  chart($('pCv'),st,st.map(x=>base5(S.ftp,x)),[],S.ftp);
@@ -567,7 +545,7 @@ left:['Interval time','Time left in the current interval, down to the millisecon
 zone:['Zone and percent of threshold','Threshold (FTP) is roughly the highest power you can hold for a long effort, by convention about an hour.\n\n'+Z.map(z=>z[2]+'  '+z[0]+(z[2]==='Z6'?'%+':'-'+z[1]+'%')+'  '+z[3]).join('\n')+'\n\nThe A workouts aim for Z4, B for Z2. Z3 is tempting because it feels pleasantly hard, but it tires you more than base riding and builds threshold less than Z4.'],
 tgt:['Target','The power the trainer holds in ERG mode. Change it with −5 and +5. A change made in a work interval carries over to the next ones, and a change made in recovery carries over to the remaining easy blocks.'],
 avg:['Interval average','Average power since this interval began. In ERG it stays close to target because the trainer holds it. What that power costs you is more interesting: heart rate, cadence and effort.'],
-hr:['Heart rate','What the power costs your body. It lags by 1-3 minutes, so don\'t steer short intervals by it. See whether it levels off late in the interval or keeps climbing.\n\nThe scope swells and the waveform spikes with your heart: when the strap sends the gap between beats, the timing of each pulse is real. The shapes are only drawn, this is not an ECG.\n\nColour is your heart rate zone, by share of maximum: blue under 60%, green 60-70, yellow 70-80, amber 80-90, red over 90. Red is normal late in hard intervals, but not in recovery or on the easy ride. A ~ before the zone means the maximum is a guess (176). Set yours in Settings.\n\nThe red scale on the right edge runs from 80 to 185 bpm.'],
+hr:['Heart rate','What the power costs your body. It lags by 1-3 minutes, so don\'t steer short intervals by it. See whether it levels off late in the interval or keeps climbing.\n\nColour is your heart rate zone, by share of maximum: blue under 60%, green 60-70, yellow 70-80, amber 80-90, red over 90. Red is normal late in hard intervals, but not in recovery or on the easy ride. A ~ before the zone means the maximum is a guess (176). Set yours in Settings.\n\nThe red scale on the right edge runs from 80 to 185 bpm.'],
 cad:['Cadence','Crank turns per minute. Power is force times cadence: 160 W at 90 rpm needs a lighter push than at 70. Below about 60, ERG gets very heavy.\n\nThe scale on the left edge shows it, with 85-95 rpm in amber.'],
 avgAll:['Ride average','Average of the whole ride, warm-up and recovery included. For interval workouts it says little, so compare interval averages instead.'],
 hrAvg:['Interval average heart rate','Compare it between intervals and weeks at the same power. A lower heart rate at the same watts is one of the clearest signs of fitness.'],
@@ -609,7 +587,7 @@ addEventListener('resize',redraw);document.fonts?.load('14px "Share Tech Mono"')
  for(let i=0;i<16;i++){let x=r()*n,y=r()*n;g.strokeStyle=`rgba(0,0,0,${.25+r()*.35})`;g.lineWidth=.5+r();g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+r()*40-20,y+r()*40-20,x+r()*90-45,y+r()*60-30);g.stroke()}
  document.documentElement.style.setProperty('--tex',`url(${c.toDataURL()})`)}
 
-log('Baseline 1.2');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
+log('Baseline 1.3');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
 setInterval(pump,250);ui();
 </script>
 </body>
