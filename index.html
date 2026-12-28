@@ -59,11 +59,12 @@ dialog>*+*{margin-top:12px}
 .note{border:1px solid var(--amb);border-radius:4px;padding:12px}
 </style>
 <main id="home" class="wrap">
-  <div class="row sp"><h1>Baseline</h1><button id="bSet">Settings</button></div>
+  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.1</small></h1><button id="bSet">Settings</button></div>
   <div id="resume" class="note" hidden><p>You have an unfinished ride: <span id="resId"></span>.</p><div class="row" style="margin-top:10px"><button class="go" id="bRes">Resume ride</button><button id="bDrop">Discard</button></div></div>
   <section style="display:grid;gap:8px">
     <div class="row"><button id="bTr" class="st">Connect trainer</button><button id="bHr" class="st">Connect HR strap</button><button id="bSim" class="st">Simulator</button></div>
     <p id="msg" class="dim" role="status"></p>
+    <p id="live" style="color:var(--amb);white-space:pre-wrap" hidden></p>
   </section>
   <section id="pick" style="display:grid;gap:12px">
     <div class="row sp"><h2 id="pName"></h2><span id="pDur"></span></div>
@@ -235,11 +236,14 @@ const hex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>
 const T={dev:null,on:false,cp:null,min:40,max:600,last:null,want:null,busy:false};
 const H={dev:null,on:false};
 let sim=null;
-let q=Promise.resolve();const gatt=f=>(q=q.then(f,f));
+const gatt=(f,X=T)=>(X.q=(X.q||Promise.resolve()).then(f,f));
+/* subscribe and keep a reference: Chrome stops notifications when a characteristic is garbage collected */
+async function sub(X,c,fn,nm,data=true){X.ch.push(c);let n=0;
+ c.addEventListener('characteristicvaluechanged',e=>{if(data){X.seen=Date.now();X.tries=0}if(n++<3)log(nm+' '+hex(e.target.value));try{fn(e)}catch(x){log(nm+' error: '+x.message)}});
+ await gatt(()=>c.startNotifications(),X);log(nm+' subscribed')}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
 function onBike(e){const v=e.target.value,f=v.getUint16(0,true),now=Date.now();let o=2;
- if(T.raw<3){T.raw++;log('data '+hex(v))}
  try{
  if(!(f&1)){D.spd=v.getUint16(o,true)/100;D.ts=now;o+=2}
  if(f&2)o+=2;
@@ -264,20 +268,24 @@ function cmd(...b){return gatt(async()=>{if(!T.cp)throw Error('no control channe
  const r=new Promise(ok=>{cpWait=ok;setTimeout(()=>ok({res:0}),3000)});
  await T.cp.writeValueWithResponse(new Uint8Array(b));const a=await r;cpWait=null;
  if(a.res!==1)log('command '+b[0]+': '+(a.res?'refused, code '+a.res:'no reply'));return a.res})}
-async function openTr(){const s=await T.dev.gatt.connect();const f=await s.getPrimaryService(0x1826);
- const bike=await f.getCharacteristic(0x2AD2);bike.oncharacteristicvaluechanged=onBike;
- const cp=await f.getCharacteristic(0x2AD9);cp.oncharacteristicvaluechanged=onCp;
- await gatt(()=>cp.startNotifications());await gatt(()=>bike.startNotifications());
+async function openTr(){T.ch=[];const s=await T.dev.gatt.connect();const f=await s.getPrimaryService(0x1826);T.ch.push(s,f);
+ const bike=await f.getCharacteristic(0x2AD2);
+ const cp=await f.getCharacteristic(0x2AD9);
+ await sub(T,cp,onCp,'control',false);await sub(T,bike,onBike,'bike');
  try{const c=await f.getCharacteristic(0x2AD8),v=await gatt(()=>c.readValue());T.min=Math.max(0,v.getInt16(0,true));T.max=v.getInt16(2,true)||600;log('power range '+T.min+'-'+T.max+' W')}catch{log('trainer gave no power range')}
- try{const c=await(await s.getPrimaryService(0x1818)).getCharacteristic(0x2A63);c.oncharacteristicvaluechanged=onCps;await gatt(()=>c.startNotifications())}catch{log('no fallback power channel')}
- T.cp=cp;T.raw=0;crank=null;
+ try{const c=await(await s.getPrimaryService(0x1818)).getCharacteristic(0x2A63);await sub(T,c,onCps,'power')}catch{log('no fallback power channel')}
+ T.cp=cp;crank=null;T.at=Date.now();
  const r=await cmd(0);if(r>1)throw Error('the trainer refused control. Close other apps that use it');
  await cmd(7);T.on=true;T.last=null;log('trainer connected: '+(T.dev.name||'no name'));setW(T.want??50)}
-async function openHr(){const s=await H.dev.gatt.connect(),c=await(await s.getPrimaryService(0x180D)).getCharacteristic(0x2A37);
- c.oncharacteristicvaluechanged=e=>{const v=e.target.value;D.hr=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);if(!D.hr)D.hr=null;D.th=Date.now();pump()};
- await c.startNotifications();H.on=true;log('strap connected: '+(H.dev.name||'no name'))}
+async function openHr(){H.ch=[];const s=await H.dev.gatt.connect(),f=await s.getPrimaryService(0x180D),c=await f.getCharacteristic(0x2A37);H.ch.push(s,f);
+ await sub(H,c,e=>{const v=e.target.value;D.hr=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);if(!D.hr)D.hr=null;D.th=Date.now();pump()},'heart');
+ H.at=Date.now();H.on=true;log('strap connected: '+(H.dev.name||'no name'))}
 async function retry(X,open,nm){if(X.re)return;X.re=true;for(let i=0;i<60&&!X.on;i++){await wait(Math.min(1000+i*500,5000));try{await open();say(nm+' reconnected.')}catch(e){log(nm+': retrying, '+e.message)}ui()}X.re=false}
-const BTN={T:'bTr',H:'bHr'};
+/* connected but silent for 8 s: reconnect, at most twice in a row */
+setInterval(()=>{for(const[X,nm]of[[T,'Trainer'],[H,'HR strap']])if(X.on&&Date.now()-Math.max(X.at||0,X.seen||0)>8000&&(X.tries||0)<2){X.tries=(X.tries||0)+1;log(nm+' is connected but silent, reconnecting');X.dev.gatt.disconnect()}live()},1000);
+const fresh=X=>X.on&&Date.now()-(X.seen||0)<5000;
+function live(){const e=$('live');e.hidden=!(T.on||H.on);if(e.hidden||$('home').hidden)return;
+ e.textContent=[T.on&&'Trainer: '+(fresh(T)?n0(D.p)+' W, '+n0(D.cad)+' rpm':'waiting for data'),H.on&&'Heart rate: '+(fresh(H)?n0(D.hr)+' bpm':'waiting for data')].filter(Boolean).join('   ')}
 async function pair(X,open,opt,nm){
  if(!navigator.bluetooth){say('This browser has no Bluetooth support. Open the page in Chrome on Android, Windows or Mac. The simulator works everywhere.');return}
  try{say('Pick your device from the list.');const d=await navigator.bluetooth.requestDevice(opt);
@@ -343,6 +351,7 @@ function finish(){const r=R;R=null;setW(50);store.del('live');try{wl?.release()}
 
 function lesson(){const s=R.steps[R.i],a=lapS(R.smp,R.i),l5=a.slice(-15),c=avg(col(l5,4)),h=avg(col(a.slice(-5),3)),o=[];
  if(R.pause==='lost')return'Trainer connection lost. Retrying, the clock is stopped.';
+ if(R.pause==='idle'&&!sim&&!fresh(T))return'Connected, but no data from the trainer yet. If this stays, end the ride and check the connection log in Settings.';
  if(R.pause==='idle')return R.fresh?'Start pedalling and the clock starts by itself.':'Clock stopped, resistance off. Start pedalling to continue; power comes back over 10 seconds.';
  if(R.pause)return'Paused. Resistance is off.';
  if(!hard(s)){
@@ -528,7 +537,7 @@ addEventListener('resize',redraw);document.fonts?.load('14px "Share Tech Mono"')
  for(let i=0;i<16;i++){let x=r()*n,y=r()*n;g.strokeStyle=`rgba(0,0,0,${.25+r()*.35})`;g.lineWidth=.5+r();g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+r()*40-20,y+r()*40-20,x+r()*90-45,y+r()*60-30);g.stroke()}
  document.documentElement.style.setProperty('--tex',`url(${c.toDataURL()})`)}
 
-log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
+log('Baseline 1.1');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
 setInterval(pump,250);ui();
 </script>
 </body>
