@@ -77,7 +77,7 @@ dialog>*+*{margin-top:12px}
 @media(max-height:560px){#home #pick{min-height:120px}#home{gap:7px;padding-block:14px}#pWhy,#list canvas{display:none}#home button{min-height:42px}}
 </style>
 <main id="home">
-  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.3</small></h1>
+  <div class="row sp"><h1>Baseline <small class="dim" style="font-size:14px;text-shadow:none">1.4</small></h1>
     <button class="hrw" data-h="hr" hidden><b></b><small>bpm
 --</small></button>
     <div class="row"><button id="bFull">Full screen</button><button id="bRides">Rides</button><button id="bSet">Settings</button></div></div>
@@ -261,15 +261,15 @@ const zone=pct=>Z.find(z=>pct<z[1])||Z[5];
 
 /* ---------- data sources: trainer, strap, simulator ---------- */
 const D={p:null,cad:null,spd:null,hr:null,tp:0,tc:0,th:0,ts:0};
-const logs=[];function log(t){logs.push(new Date().toLocaleTimeString('en-GB')+'  '+t);if(logs.length>200)logs.shift();$('log').textContent=logs.join('\n')}
+const logs=[];function log(t){logs.push(new Date().toLocaleTimeString('en-GB')+'  '+t);if(logs.length>500)logs.shift();$('log').textContent=logs.join('\n')}
 const hex=dv=>[...new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)].map(b=>b.toString(16).padStart(2,'0')).join(' ');
 const T={dev:null,on:false,cp:null,min:40,max:600,last:null,want:null,busy:false};
 const H={dev:null,on:false};
 let sim=null;
 const gatt=(f,X=T)=>(X.q=(X.q||Promise.resolve()).then(f,f));
 /* subscribe and keep a reference: Chrome stops notifications when a characteristic is garbage collected */
-async function sub(X,c,fn,nm,data=true){X.ch.push(c);let n=0;
- c.addEventListener('characteristicvaluechanged',e=>{if(data){X.seen=Date.now();X.tries=0}if(n++<3)log(nm+' '+hex(e.target.value));try{fn(e)}catch(x){log(nm+' error: '+x.message)}});
+async function sub(X,c,fn,nm,data=true){X.ch.push(c);let n=0,lg=0;
+ c.addEventListener('characteristicvaluechanged',e=>{if(data){X.seen=Date.now();X.tries=0}const v=e.target.value;try{fn(e)}catch(x){log(nm+' error: '+x.message)}if(n++<3||(data&&R&&Date.now()-lg>30000)){lg=Date.now();log(nm+' '+hex(v)+(data?'  = '+n0(D.p)+' W, '+n0(D.cad)+' rpm, HR '+n0(D.hr):''))}});
  await gatt(()=>c.startNotifications(),X);log(nm+' subscribed')}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -587,7 +587,7 @@ addEventListener('resize',redraw);document.fonts?.load('14px "Share Tech Mono"')
  for(let i=0;i<16;i++){let x=r()*n,y=r()*n;g.strokeStyle=`rgba(0,0,0,${.25+r()*.35})`;g.lineWidth=.5+r();g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+r()*40-20,y+r()*40-20,x+r()*90-45,y+r()*60-30);g.stroke()}
  document.documentElement.style.setProperty('--tex',`url(${c.toDataURL()})`)}
 
-log('Baseline 1.3');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
+log('Baseline 1.4');log('Web Bluetooth: '+(navigator.bluetooth?'available':'missing')+', secure page: '+isSecureContext);
 setInterval(pump,250);ui();
 </script>
 </body>
